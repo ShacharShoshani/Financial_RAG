@@ -73,6 +73,9 @@ cp .env.example .env
 | `CHROMA_HOST` | no | Host of the Chroma server. Defaults to `localhost` |
 | `CHROMA_PORT` | no | Port of the Chroma server. Defaults to `8000` |
 | `CHROMA_COLLECTION` | no | Collection that stores the embedded chunks. Defaults to `financial_chunks` |
+| `HF_TOKEN` | no | Hugging Face token used to download the embedding model. Without it, downloads work but are rate-limited |
+| `GEMINI_API_KEY` | for the answer stage | Gemini API key used to generate the final answer. If it's missing or invalid, the worker skips the answer and still finishes the other stages |
+| `GEMINI_MODEL_NAME` | no | Gemini model used to generate the answer. Defaults to `gemini-3.5-flash-lite` |
 
 `.env` is gitignored, so your values stay local.
 
@@ -109,7 +112,16 @@ uv run pytest             # all tests should pass (they don't need the Chroma se
 uv run python main.py
 ```
 
-This fetches the historical EDGAR facts for the companies listed in `TARGET_COMPANIES` in `main.py`, tokenizes each document with spaCy, splits the documents into chunks, embeds the chunks with sentence-transformers, and upserts them into the Chroma server. The Chroma server must be running (see [Start the Chroma server](#4-start-the-chroma-server)).
+The Chroma server must be running (see [Start the Chroma server](#4-start-the-chroma-server)). The worker prints its progress as six numbered stages:
+
+1. **Fetch documents**: downloads the historical EDGAR facts for the companies in `TARGET_COMPANIES`. If a company fails, the worker skips it and continues.
+2. **Tokenize**: tokenizes each document with spaCy.
+3. **Chunk and embed**: splits the documents into overlapping chunks and embeds them with sentence-transformers (`all-MiniLM-L6-v2`).
+4. **Store in vector store**: upserts the chunks into Chroma, then reads one back as a check.
+5. **Retrieve**: embeds `USER_QUESTION` with the same model and fetches the `RETRIEVAL_TOP_K` (5) nearest chunks, with their cosine distances.
+6. **Generate answer**: sends the retrieved chunks to Gemini as numbered excerpts and asks for an answer based only on them, with citations like `[1]`. Rate-limit and server errors (429, 5xx) are retried up to 5 times with exponential backoff. If generation still fails, the worker prints a warning and exits normally, keeping the output of the earlier stages.
+
+To ask a different question, change `USER_QUESTION` in `main.py`.
 
 Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them.
 
@@ -153,7 +165,7 @@ core/ingestion_worker/
 ├── .python-version     # pinned Python version
 ├── .env.example        # template for .env (copy it and fill in your values)
 ├── .data/              # downloaded datasets (gitignored)
-├── main.py             # entry point: fetches, chunks, embeds, and stores documents
+├── main.py             # entry point: runs the pipeline from fetching to answer generation
 ├── pyproject.toml      # project metadata and dependencies
 ├── uv.lock             # locked dependency versions (commit this)
 ├── schemas/            # Pydantic models (e.g. FinancialDocument)
@@ -177,9 +189,11 @@ Point the Python extension at the project interpreter:
 
 **`OSError: [E050] Can't find model 'en_core_web_sm'`**: The spaCy model isn't installed in the current virtual environment. Run `uv run spacy download en_core_web_sm`.
 
-**`❌ Error: SEC_CONTACT_EMAIL is missing from the .env file.`**: Create `.env` from `.env.example` and set `SEC_CONTACT_EMAIL`. See [Configure environment variables](#3-configure-environment-variables).
+**`❌ SEC_CONTACT_EMAIL is missing from the .env file.`**: Create `.env` from `.env.example` and set `SEC_CONTACT_EMAIL`. See [Configure environment variables](#3-configure-environment-variables).
 
 **Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker start chroma`, or see [Start the Chroma server](#4-start-the-chroma-server).
+
+**`⚠️ Generation skipped: ...`**: The Gemini call failed after all retries. Check that `GEMINI_API_KEY` is set and valid, and that `GEMINI_MODEL_NAME` names a model your key can access. The earlier stages' output isn't affected.
 
 **Dependencies seem out of date after a pull**: Run `uv sync` again to match `uv.lock`.
 

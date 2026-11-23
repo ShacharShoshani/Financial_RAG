@@ -2,7 +2,7 @@
 
 An experimental Retrieval-Augmented Generation (RAG) system for answering questions about public companies' financials.
 
-The project pulls financial data from public sources such as SEC EDGAR, turns it into plain-text documents, and stores them in a vector database (Chroma) so an LLM can retrieve relevant facts when it answers a question.
+The project pulls financial data from public sources such as SEC EDGAR, turns it into plain-text documents, and stores them in a vector database (Chroma). To answer a question, it retrieves the most relevant facts from Chroma and passes them to an LLM (Gemini), which answers using only those facts and cites them.
 
 ## Status
 
@@ -15,11 +15,13 @@ The project pulls financial data from public sources such as SEC EDGAR, turns it
 
 ### Ingestion worker
 
-The ingestion worker is a Python service (managed with [uv](https://docs.astral.sh/uv/)) that collects data and normalizes it:
+The ingestion worker is a Python service (managed with [uv](https://docs.astral.sh/uv/)) that currently runs the whole RAG pipeline end to end. [`main.py`](core/ingestion_worker/main.py) runs six stages: fetch documents, tokenize them with spaCy, split them into chunks and embed them with sentence-transformers (`all-MiniLM-L6-v2`), store them in Chroma, retrieve the chunks closest to a sample question (`USER_QUESTION`), and generate an answer with Gemini.
 
 - **`BaseFetcher`** ([`sources/base.py`](core/ingestion_worker/sources/base.py)) is the abstract base for every data source. Each source implements two steps: `_fetch_raw` downloads the raw data, and `_preprocess` converts it into documents.
 - **`HistoricalEdgarFetcher`** ([`sources/historical_edgar.py`](core/ingestion_worker/sources/historical_edgar.py)) downloads the SEC EDGAR Company Facts bulk dataset (`companyfacts.zip`) and turns each XBRL fact into its own document holding one natural-language sentence.
-- **`FinancialDocument`** ([`schemas/document.py`](core/ingestion_worker/schemas/document.py)) is the Pydantic model every fetcher returns: a title, the text content, an optional description, the ticker, document type, publish date, publisher, and source URL.
+- **`FinancialDocument`** ([`schemas/document.py`](core/ingestion_worker/schemas/document.py)) is the Pydantic model every fetcher returns: a stable `document_id`, a title, the text content, an optional description, the ticker, document type, publish date, publisher, and source URL.
+- **`chunk_tokenized_context`** ([`utils/chunking.py`](core/ingestion_worker/utils/chunking.py)) splits a tokenized document into overlapping chunks. Chunk size is measured in the embedding model's subword tokens.
+- **Vector store** ([`stores/chroma.py`](core/ingestion_worker/stores/chroma.py)): `store_embeddings` upserts chunks into Chroma, `fetch_stored_chunk` reads one back, and `query_similar_chunks` returns the chunks nearest to a query embedding, each with its cosine distance.
 
 ## Quick start
 
@@ -27,20 +29,20 @@ The ingestion worker is a Python service (managed with [uv](https://docs.astral.
 cd core/ingestion_worker
 uv sync
 uv run spacy download en_core_web_sm
-cp .env.example .env      # then set APP_NAME and SEC_CONTACT_EMAIL
+cp .env.example .env      # then set SEC_CONTACT_EMAIL and GEMINI_API_KEY
 uv run pytest
 docker run -d --name chroma -p 8000:8000 -v "$PWD/../../data/chroma_db:/data" chromadb/chroma:1.5.9
-uv run python main.py     # fetches EDGAR facts for 10 large companies, embeds them, and stores them in Chroma
+uv run python main.py     # fetches EDGAR facts for 10 large companies, embeds them, stores them in Chroma, then answers a sample question with Gemini
 ```
 
-The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
+The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. Without `GEMINI_API_KEY`, the worker still runs every other stage but skips the answer at the end. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
 
 ## Repository layout
 
 ```text
 .
 ├── core/
-│   ├── ingestion_worker/   # data fetchers and preprocessing (Python)
+│   ├── ingestion_worker/   # fetching, embedding, storage, retrieval, and answer generation (Python)
 │   ├── backend/            # API service (planned)
 │   └── frontend/           # user interface (planned)
 ├── data/

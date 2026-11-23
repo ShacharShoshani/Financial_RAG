@@ -210,7 +210,7 @@ The concept's `description` goes in the document's separate `description` field,
 Given the terminology above, keep these limitations in mind:
 
 1. **`fy`/`fp` are filing labels.** The sentence "fiscal year 2025 … as of 2023-09-30" is accurate but can mislead a retriever or LLM. Using `frame`, or `start`/`end`, would describe the period more clearly.
-2. **`start` is ignored.** Duration facts read like instant facts, so a 3-month value and a 9-month value with the same `end` become hard to tell apart.
+2. **`start` is left out of the sentence.** It is used in the document's `document_id`, but not in the text. Duration facts therefore read like instant facts, so a 3-month value and a 9-month value with the same `end` become hard to tell apart.
 3. **Duplicates are kept.** Every restatement becomes its own sentence. Filtering to facts with a `frame` (or deduplicating on concept + unit + start + end) would shrink the corpus a lot.
 4. **All taxonomies are included.** `ffd` and `ecd` facts are rarely useful for financial Q&A.
 5. **Descriptions are repeated in every document.** The sentence no longer includes the definition, but each fact's document still stores its concept's full `description`, so the same long text is kept once per fact.

@@ -6,6 +6,7 @@ from schemas import FinancialDocument
 def test_financial_document_creation_success():
     """Test that a valid dictionary successfully creates a FinancialDocument object."""
     valid_data = {
+        "document_id": "test-doc",
         "title": "Apple Q3 Earnings Report",
         "content": "Apple reported strong earnings driven by services. iPhone revenue grew year over year.",
         "ticker_symbol": "AAPL",
@@ -28,6 +29,7 @@ def test_financial_document_creation_success():
 def test_financial_document_invalid_document_type():
     """Test that Pydantic enforces the Literal constraint."""
     invalid_data = {
+        "document_id": "test-doc",
         "title": "Random Blog Post",
         "content": "Just some thoughts on the market.",
         "ticker_symbol": "AAPL",
@@ -47,6 +49,7 @@ def test_financial_document_invalid_document_type():
 def test_financial_document_invalid_url():
     """Test that Pydantic rejects malformed URLs."""
     invalid_url_data = {
+        "document_id": "test-doc",
         "title": "Tesla News",
         "content": "Tesla announces new model.",
         "ticker_symbol": "TSLA",
@@ -66,6 +69,7 @@ def test_financial_document_invalid_url():
 def test_financial_document_missing_required_field():
     """Test that omitting a required field raises an error."""
     missing_field_data = {
+        "document_id": "test-doc",
         "title": "Incomplete Data",
         "content": "Missing ticker symbol.",
         "document_type": "news",
@@ -84,6 +88,7 @@ def test_financial_document_missing_required_field():
 def test_financial_document_content_must_be_string():
     """Test that a list is rejected for the content field."""
     invalid_content_data = {
+        "document_id": "test-doc",
         "title": "Apple News",
         "content": ["Apple announces a new product."],
         "ticker_symbol": "AAPL",

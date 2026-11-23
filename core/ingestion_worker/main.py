@@ -8,6 +8,7 @@ from tqdm import tqdm
 from sources import HistoricalEdgarFetcher
 from schemas import FinancialDocument, TokenizedContext, TextChunk, EmbeddingContext
 from utils import chunk_tokenized_context
+from stores import store_embeddings, fetch_stored_chunk
 
 EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
 EMBEDDING_BATCH_SIZE = 64
@@ -95,14 +96,14 @@ def main():
         max_subwords = embedding_model.max_seq_length - 2
 
         chunked: list[tuple[TokenizedContext, TextChunk]] = []
-        for tokenized_context in tqdm(tokenized_contexts, desc="Chunking documents"):
+        for tc in tqdm(tokenized_contexts, desc="Chunking documents"):
             for chunk in chunk_tokenized_context(
-                tokenized_context,
+                tc,
                 embedding_model.tokenizer,
                 max_subwords=max_subwords,
                 overlap_subwords=CHUNK_OVERLAP_SUBWORDS,
             ):
-                chunked.append((tokenized_context, chunk))
+                chunked.append((tc, chunk))
 
         print(f"Split {len(tokenized_contexts)} documents into {len(chunked)} chunks.")
 
@@ -118,10 +119,26 @@ def main():
             for (tokenized_context, chunk), embedding in zip(chunked, embeddings)
         ]
 
-        print(f"Created {len(embedding_contexts)} embedding contexts.")
+        print(f"\nCreated {len(embedding_contexts)} embedding contexts.")
         print(f"Sample embedding vector length: {len(embedding_contexts[0].embedding)}")
         print(f"Sample embedding vector (first 5 values): {embedding_contexts[0].embedding[:5]}")
         print(f"Sample embedding context chunk text: {embedding_contexts[0].chunk.text[:100]}...")
+
+        print("\nStoring embeddings in the vector store...")
+        stored_count = store_embeddings(embedding_contexts)
+        print(f"Vector store now holds {stored_count} chunks.")
+
+        print("\nFetching a sample record back from the vector store...")
+        sample = fetch_stored_chunk(embedding_contexts[0])
+        if sample is None:
+            print("❌ Sample record was not found in the vector store.")
+        else:
+            print(f"Record ID: {sample.id}")
+            print(f"Text: {sample.text}")
+            print("Metadata:")
+            for key, value in sample.metadata.items():
+                print(f"  {key}: {value}")
+            print(f"Embedding: {len(sample.embedding)} dimensions, first 5 values {sample.embedding[:5]}")
 
     except Exception as e:
         print(f"❌ An error occurred during the fetching process: {e}")

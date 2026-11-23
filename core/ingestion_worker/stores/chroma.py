@@ -1,0 +1,100 @@
+"""Vector store persistence backed by a Chroma server.
+
+`store_embeddings` and `fetch_stored_chunk` are the public entry points. Their
+signatures use project types only, so swapping the database means rewriting
+this file, not main.py.
+"""
+
+import hashlib
+import os
+
+import chromadb
+from chromadb.api import ClientAPI
+from chromadb.api.models.Collection import Collection
+
+from schemas import EmbeddingContext, StoredChunk
+
+DEFAULT_COLLECTION = "financial_chunks"
+
+
+def store_embeddings(contexts: list[EmbeddingContext]) -> int:
+    """Upsert embedded chunks into the vector store.
+
+    Re-running with the same chunks overwrites them instead of duplicating.
+    Returns the total number of chunks the collection holds afterwards.
+    """
+    client = _connect()
+    collection = _get_collection(client)
+
+    batch_size = client.get_max_batch_size()
+    for start in range(0, len(contexts), batch_size):
+        batch = contexts[start : start + batch_size]
+        collection.upsert(
+            ids=[_chunk_id(ec) for ec in batch],
+            embeddings=[ec.embedding for ec in batch],
+            documents=[ec.chunk.text for ec in batch],
+            metadatas=[_metadata(ec) for ec in batch],
+        )
+
+    return collection.count()
+
+
+def fetch_stored_chunk(context: EmbeddingContext) -> StoredChunk | None:
+    """Read back the stored record for a chunk, or None if it isn't stored."""
+    collection = _get_collection(_connect())
+    chunk_id = _chunk_id(context)
+    result = collection.get(ids=[chunk_id], include=["documents", "metadatas", "embeddings"])
+
+    if not result["ids"]:
+        return None
+
+    return StoredChunk(
+        id=result["ids"][0],
+        text=result["documents"][0],
+        metadata=dict(result["metadatas"][0]),
+        # Chroma returns embeddings as a numpy array.
+        embedding=[float(v) for v in result["embeddings"][0]],
+    )
+
+
+def _connect() -> ClientAPI:
+    return chromadb.HttpClient(
+        host=os.getenv("CHROMA_HOST", "localhost"),
+        port=int(os.getenv("CHROMA_PORT", "8000")),
+    )
+
+
+def _get_collection(client: ClientAPI) -> Collection:
+    return client.get_or_create_collection(
+        name=os.getenv("CHROMA_COLLECTION", DEFAULT_COLLECTION),
+        configuration={"hnsw": {"space": "cosine"}},
+        # Vectors come precomputed from sentence-transformers; without this,
+        # Chroma attaches its own default embedding function to the collection.
+        embedding_function=None,
+    )
+
+
+def _chunk_id(ec: EmbeddingContext) -> str:
+    # The source guarantees document_id is unique per document, and chunk.index
+    # is unique within a document, so together they identify a chunk.
+    key = f"{ec.tokenized_context.document.document_id}|{ec.chunk.index}"
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _metadata(ec: EmbeddingContext) -> dict[str, str | int]:
+    # Chroma metadata values must be scalars, and its range filters ($gt, $lt)
+    # only compare numbers, so the date is stored as a Unix timestamp.
+    doc = ec.tokenized_context.document
+    return {
+        "document_id": doc.document_id,
+        "ticker_symbol": doc.ticker_symbol,
+        "document_type": doc.document_type,
+        "title": doc.title,
+        "description": doc.description,
+        "publisher": doc.publisher,
+        "source_url": str(doc.source_url),
+        "publish_ts": int(doc.publish_date.timestamp()),
+        "chunk_index": ec.chunk.index,
+        "token_start": ec.chunk.token_start,
+        "token_end": ec.chunk.token_end,
+    }

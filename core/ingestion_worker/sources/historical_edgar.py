@@ -154,8 +154,25 @@ class HistoricalEdgarFetcher(BaseFetcher):
                             f"as of {end_date}."
                         )
 
+                        # One XBRL fact is identified by its concept, unit, reporting
+                        # period, and the filing (accession number) that reported it.
+                        # Label + end date alone is not unique: a 10-Q reports both a
+                        # 3-month and a year-to-date value ending on the same date, and
+                        # amendments re-report the same period.
+                        document_id = ":".join([
+                            "edgar",
+                            ticker,
+                            taxonomy,
+                            concept_key,
+                            unit,
+                            fact.get("start", ""),
+                            end_date,
+                            fact.get("accn", ""),
+                        ])
+
                         documents.append(
                             FinancialDocument(
+                                document_id=document_id,
                                 title=f"{ticker} {label} as of {end_date}",
                                 content=content,
                                 description=description,

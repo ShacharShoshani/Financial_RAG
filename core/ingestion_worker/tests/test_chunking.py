@@ -32,6 +32,7 @@ def make_context(content: str) -> TokenizedContext:
         offsets.append(pos)
         pos += len(token)
     document = FinancialDocument(
+        document_id="test-doc",
         title="Test",
         content=content,
         ticker_symbol="AAPL",

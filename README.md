@@ -11,7 +11,7 @@ The project pulls financial data from public sources such as SEC EDGAR, turns it
 | Ingestion worker | [`core/ingestion_worker/`](core/ingestion_worker/) | In progress |
 | Backend | [`core/backend/`](core/backend/) | Not started |
 | Frontend | [`core/frontend/`](core/frontend/) | Not started |
-| Vector store | [`data/chroma_db/`](data/chroma_db/) | Not started |
+| Vector store | [`data/chroma_db/`](data/chroma_db/) | In progress |
 
 ### Ingestion worker
 
@@ -29,7 +29,8 @@ uv sync
 uv run spacy download en_core_web_sm
 cp .env.example .env      # then set APP_NAME and SEC_CONTACT_EMAIL
 uv run pytest
-uv run python main.py     # fetches EDGAR facts for 10 large companies and tokenizes them with spaCy
+docker run -d --name chroma -p 8000:8000 -v "$PWD/../../data/chroma_db:/data" chromadb/chroma:1.5.9
+uv run python main.py     # fetches EDGAR facts for 10 large companies, embeds them, and stores them in Chroma
 ```
 
 The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
@@ -43,7 +44,7 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 │   ├── backend/            # API service (planned)
 │   └── frontend/           # user interface (planned)
 ├── data/
-│   └── chroma_db/          # local vector database (planned)
+│   └── chroma_db/          # Chroma server data (mounted into the container)
 └── docs/                   # project documentation (see index below)
 ```
 

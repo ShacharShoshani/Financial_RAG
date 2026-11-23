@@ -7,6 +7,7 @@ from schemas import FinancialDocument, TokenizedContext
 @pytest.fixture
 def financial_document() -> FinancialDocument:
     return FinancialDocument(
+        document_id="test-doc",
         title="Apple Q3 Earnings Report",
         content="Apple reported strong earnings.",
         ticker_symbol="AAPL",

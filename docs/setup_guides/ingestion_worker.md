@@ -8,6 +8,7 @@ This guide covers setting up a local development environment for the ingestion w
 |------|---------|-------|
 | [uv](https://docs.astral.sh/uv/) | recent release | Manages the Python version, virtual environment, and dependencies |
 | Python | 3.15.2 | Pinned in `.python-version`. uv installs it for you if it's missing |
+| [Docker](https://docs.docker.com/get-docker/) | recent release | Runs the Chroma vector database server |
 
 ### Install uv
 
@@ -69,14 +70,37 @@ cp .env.example .env
 |----------|----------|---------|
 | `APP_NAME` | no | Application name sent in the SEC `User-Agent` header. Defaults to `DefaultRAGProject/1.0` |
 | `SEC_CONTACT_EMAIL` | yes | Contact email sent in the SEC `User-Agent` header. The SEC requires one on every request, and `main.py` exits if it's missing |
+| `CHROMA_HOST` | no | Host of the Chroma server. Defaults to `localhost` |
+| `CHROMA_PORT` | no | Port of the Chroma server. Defaults to `8000` |
+| `CHROMA_COLLECTION` | no | Collection that stores the embedded chunks. Defaults to `financial_chunks` |
 
 `.env` is gitignored, so your values stay local.
 
-### 4. Verify the setup
+### 4. Start the Chroma server
+
+The worker writes embeddings to a [Chroma](https://docs.trychroma.com/) server over HTTP. Start one in Docker, storing its data in the repository's `data/chroma_db/` folder:
+
+```bash
+docker run -d --name chroma -p 8000:8000 \
+  -v "$PWD/../../data/chroma_db:/data" \
+  chromadb/chroma:1.5.9
+```
+
+Check that it's up:
+
+```bash
+curl localhost:8000/api/v2/heartbeat
+```
+
+The data persists in `data/chroma_db/` after the container stops. Use `docker stop chroma` to stop the server and `docker start chroma` to start it again.
+
+The worker uses the HTTP-only `chromadb-client` package instead of the full `chromadb` package, which can't run in-process on Python 3.15: it depends on `onnxruntime`, which has no Python 3.15 wheels yet.
+
+### 5. Verify the setup
 
 ```bash
 uv run python --version   # Python 3.15.2
-uv run pytest             # all tests should pass
+uv run pytest             # all tests should pass (they don't need the Chroma server)
 ```
 
 ## Running the worker
@@ -85,7 +109,9 @@ uv run pytest             # all tests should pass
 uv run python main.py
 ```
 
-This fetches the historical EDGAR facts for the companies listed in `TARGET_COMPANIES` in `main.py`, then tokenizes each document with spaCy.
+This fetches the historical EDGAR facts for the companies listed in `TARGET_COMPANIES` in `main.py`, tokenizes each document with spaCy, splits the documents into chunks, embeds the chunks with sentence-transformers, and upserts them into the Chroma server. The Chroma server must be running (see [Start the Chroma server](#4-start-the-chroma-server)).
+
+Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them.
 
 On the first run, the worker downloads the SEC Company Facts bulk dataset (about 1 GB compressed) and extracts it into `.data/sec_historical/`. Later runs reuse the extracted files and skip the download. To download a fresh copy, delete `.data/sec_historical/`.
 
@@ -127,11 +153,13 @@ core/ingestion_worker/
 ├── .python-version     # pinned Python version
 ├── .env.example        # template for .env (copy it and fill in your values)
 ├── .data/              # downloaded datasets (gitignored)
-├── main.py             # entry point: fetches and tokenizes documents
+├── main.py             # entry point: fetches, chunks, embeds, and stores documents
 ├── pyproject.toml      # project metadata and dependencies
 ├── uv.lock             # locked dependency versions (commit this)
 ├── schemas/            # Pydantic models (e.g. FinancialDocument)
 ├── sources/            # data source connectors
+├── stores/             # vector database persistence (Chroma)
+├── utils/              # helpers such as chunking
 └── tests/              # pytest test suite
 ```
 
@@ -150,6 +178,8 @@ Point the Python extension at the project interpreter:
 **`OSError: [E050] Can't find model 'en_core_web_sm'`**: The spaCy model isn't installed in the current virtual environment. Run `uv run spacy download en_core_web_sm`.
 
 **`❌ Error: SEC_CONTACT_EMAIL is missing from the .env file.`**: Create `.env` from `.env.example` and set `SEC_CONTACT_EMAIL`. See [Configure environment variables](#3-configure-environment-variables).
+
+**Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker start chroma`, or see [Start the Chroma server](#4-start-the-chroma-server).
 
 **Dependencies seem out of date after a pull**: Run `uv sync` again to match `uv.lock`.
 

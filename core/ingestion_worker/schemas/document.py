@@ -4,6 +4,9 @@ from datetime import datetime
 
 
 class FinancialDocument(BaseModel):
+    # Stable, source-assigned identity: the same source record must always get
+    # the same ID across runs, and different records must never share one.
+    document_id: str
     title: str
     content: str
     description: str = ""

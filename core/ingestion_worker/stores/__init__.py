@@ -1,1 +1,1 @@
-from .chroma import fetch_stored_chunk, store_embeddings
+from .chroma import fetch_stored_chunk, query_similar_chunks, store_embeddings

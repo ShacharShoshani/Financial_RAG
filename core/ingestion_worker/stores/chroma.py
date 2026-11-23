@@ -57,6 +57,40 @@ def fetch_stored_chunk(context: EmbeddingContext) -> StoredChunk | None:
     )
 
 
+def query_similar_chunks(query_embedding: list[float], top_k: int = 5) -> list[tuple[StoredChunk, float]]:
+    """Return the top_k stored chunks nearest to the query embedding.
+
+    Each result is paired with its cosine distance (lower is more similar),
+    ordered from most to least similar.
+    """
+    collection = _get_collection(_connect())
+    result = collection.query(
+        query_embeddings=[query_embedding],
+        n_results=top_k,
+        include=["documents", "metadatas", "embeddings", "distances"],
+    )
+
+    # Chroma returns one result list per query embedding; we sent just one.
+    return [
+        (
+            StoredChunk(
+                id=chunk_id,
+                text=text,
+                metadata=dict(metadata),
+                embedding=[float(v) for v in embedding],
+            ),
+            float(distance),
+        )
+        for chunk_id, text, metadata, embedding, distance in zip(
+            result["ids"][0],
+            result["documents"][0],
+            result["metadatas"][0],
+            result["embeddings"][0],
+            result["distances"][0],
+        )
+    ]
+
+
 def _connect() -> ClientAPI:
     return chromadb.HttpClient(
         host=os.getenv("CHROMA_HOST", "localhost"),

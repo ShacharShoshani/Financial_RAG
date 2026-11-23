@@ -15,6 +15,14 @@ COMPANYFACTS_ZIP_URL = (
     "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
 )
 
+# Taxonomies that hold financial statement data. 'dei' (cover-page details),
+# 'ffd' (filing fees) and 'ecd' (executive compensation) are skipped: they are
+# rarely useful for financial Q&A and add noise to retrieval.
+FINANCIAL_TAXONOMIES = {"us-gaap", "ifrs-full"}
+
+# Average days per month, used to turn a reporting period into a length in months.
+DAYS_PER_MONTH = 30.44
+
 class HistoricalEdgarFetcher(BaseFetcher):
     """
     Downloads, extracts, and parses the SEC EDGAR bulk historical dataset (companyfacts.zip).
@@ -94,86 +102,135 @@ class HistoricalEdgarFetcher(BaseFetcher):
         return datetime.now(timezone.utc)
 
     @staticmethod
+    def _describe_period(start: Optional[str], end: str) -> str:
+        """
+        Describes the time a fact covers, in words the retriever and LLM can use.
+
+        Instant facts (no 'start', e.g. Assets) are measured on one date. Duration
+        facts (e.g. Revenues) cover a period, whose length tells a quarter apart
+        from a year-to-date value that ends on the same date.
+
+        Examples:
+            (None, '2024-09-28')         -> 'as of 2024-09-28'
+            ('2023-10-01', '2024-09-28') -> 'for the fiscal year from 2023-10-01 to 2024-09-28'
+            ('2023-10-01', '2023-12-30') -> 'for the quarter from 2023-10-01 to 2023-12-30'
+            ('2023-10-01', '2024-06-29') -> 'for the 9-month period from 2023-10-01 to 2024-06-29'
+        """
+        if not start:
+            return f"as of {end}"
+
+        try:
+            days = (
+                datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")
+            ).days
+        except ValueError:
+            return f"for the period from {start} to {end}"
+
+        months = round(days / DAYS_PER_MONTH)
+        if months == 12:
+            span = "fiscal year"
+        elif months == 3:
+            span = "quarter"
+        elif months >= 1:
+            span = f"{months}-month period"
+        else:
+            span = "period"
+        return f"for the {span} from {start} to {end}"
+
+    @staticmethod
+    def _latest_filing_per_period(facts_array: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Keeps one fact per reporting period (start + end), taken from the most
+        recent filing.
+
+        Each new 10-K and 10-Q repeats earlier periods as comparatives, and
+        amendments restate them, so the same period is reported many times. The
+        latest filing holds the current (possibly restated) value.
+        """
+        latest: Dict[tuple, Dict[str, Any]] = {}
+        for fact in facts_array:
+            if fact.get("val") is None or not fact.get("end"):
+                continue  # Skip incomplete data points
+            period = (fact.get("start", ""), fact["end"])
+            # Ties on 'filed' fall back to the accession number so the choice is stable.
+            rank = (fact.get("filed", ""), fact.get("accn", ""))
+            current = latest.get(period)
+            if current is None or rank > (current.get("filed", ""), current.get("accn", "")):
+                latest[period] = fact
+        return list(latest.values())
+
+    @staticmethod
     def _convert_edgar_json_to_text(
         raw_json: Dict[str, Any], ticker: str
     ) -> List[FinancialDocument]:
         """
-        Parses a raw SEC EDGAR companyfacts JSON object and turns every reported
-        fact into its own FinancialDocument holding a single human-readable sentence.
+        Parses a raw SEC EDGAR companyfacts JSON object and turns every distinct
+        financial fact into its own FinancialDocument holding a single
+        human-readable sentence, e.g.:
+
+            Apple Inc. (AAPL) reported Revenues of 391,035,000,000 USD for the
+            fiscal year from 2023-10-01 to 2024-09-28.
+
+        Only financial taxonomies are included, and each concept + unit + period
+        is kept once, with the value from its most recent filing.
 
         Args:
             raw_json (Dict[str, Any]): The companyfacts JSON for a single company.
             ticker (str): The stock ticker (e.g., 'AAPL').
 
         Returns:
-            List[FinancialDocument]: One document per extracted fact.
+            List[FinancialDocument]: One document per distinct fact.
         """
-        # 1. Get the company name (Fallback to 'The company' if missing)
-        entity_name = raw_json.get("entityName", "The company")
+        entity_name = raw_json.get("entityName") or "The company"
         facts_data = raw_json.get("facts", {})
 
         documents: List[FinancialDocument] = []
 
-        # 2. Iterate through all taxonomies (e.g., 'us-gaap', 'dei')
         for taxonomy, concepts in facts_data.items():
+            if taxonomy not in FINANCIAL_TAXONOMIES:
+                continue
 
-            # 3. Iterate through all financial concepts (e.g., 'Revenues')
+            # Each financial concept (e.g., 'Revenues')
             for concept_key, concept_info in concepts.items():
-                label = concept_info.get("label", concept_key)
-                description = concept_info.get("description", "")
-                description = description.strip() if description else ""
+                # Some concepts have an empty label; fall back to the concept name.
+                label = concept_info.get("label") or concept_key
+                description = (concept_info.get("description") or "").strip()
 
-                # 4. Iterate through measurement units (e.g., 'USD', 'shares')
+                # Each measurement unit (e.g., 'USD', 'shares')
                 for unit, facts_array in concept_info.get("units", {}).items():
-
-                    # 5. Iterate through the historical timeline array
-                    for fact in facts_array:
-                        val = fact.get("val")
-                        end_date = fact.get("end")
-                        fy = fact.get("fy", "an unspecified year")
-                        fp = fact.get("fp", "an unspecified period")
-                        form = fact.get("form", "an SEC filing")
-
-                        # Skip incomplete data points
-                        if val is None or not end_date:
-                            continue
+                    for fact in HistoricalEdgarFetcher._latest_filing_per_period(facts_array):
+                        val = fact["val"]
+                        start_date = fact.get("start", "")
+                        end_date = fact["end"]
 
                         # Format numbers nicely (e.g., 895816758 -> 895,816,758)
-                        try:
-                            if isinstance(val, (int, float)):
-                                formatted_val = f"{val:,}"
-                            else:
-                                formatted_val = str(val)
-                        except Exception:
-                            formatted_val = str(val)
+                        formatted_val = f"{val:,}" if isinstance(val, (int, float)) else str(val)
+                        period = HistoricalEdgarFetcher._describe_period(start_date, end_date)
 
-                        # 6. Construct the simple, dense sentence for the embedding model
                         content = (
-                            f"In the {form} filing for fiscal year {fy} period {fp}, "
-                            f"{entity_name} reported {label} of {formatted_val} {unit} "
-                            f"as of {end_date}."
+                            f"{entity_name} ({ticker}) reported {label} of "
+                            f"{formatted_val} {unit} {period}."
                         )
 
-                        # One XBRL fact is identified by its concept, unit, reporting
-                        # period, and the filing (accession number) that reported it.
-                        # Label + end date alone is not unique: a 10-Q reports both a
-                        # 3-month and a year-to-date value ending on the same date, and
-                        # amendments re-report the same period.
+                        # A fact is identified by its concept, unit and reporting
+                        # period. Label + end date alone is not unique: a 10-Q reports
+                        # both a 3-month and a year-to-date value ending on the same
+                        # date. The filing is left out on purpose, so a restatement
+                        # replaces the earlier value instead of adding a duplicate.
                         document_id = ":".join([
                             "edgar",
                             ticker,
                             taxonomy,
                             concept_key,
                             unit,
-                            fact.get("start", ""),
+                            start_date,
                             end_date,
-                            fact.get("accn", ""),
                         ])
 
                         documents.append(
                             FinancialDocument(
                                 document_id=document_id,
-                                title=f"{ticker} {label} as of {end_date}",
+                                title=f"{ticker} {label} {period}",
                                 content=content,
                                 description=description,
                                 ticker_symbol=ticker,
@@ -236,10 +293,5 @@ class HistoricalEdgarFetcher(BaseFetcher):
         """
         if raw_data is None:
             return []
-
-        # Note: raw_data["facts"] contains a massive nested dictionary of every XBRL tag
-        # the company ever reported. You will eventually want to write a helper function
-        # here to extract only the specific metrics you care about (e.g., Revenue, Assets)
-        # before passing it to the text chunker.
 
         return self._convert_edgar_json_to_text(raw_data, ticker)

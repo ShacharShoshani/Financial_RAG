@@ -198,19 +198,36 @@ The forms you'll see most often (counts from a sample of the local dataset):
 
 ## How this project uses the data
 
-[`_convert_edgar_json_to_text`](../../core/ingestion_worker/sources/historical_edgar.py) turns each fact into its own `FinancialDocument`. The document's `content` is one sentence:
+[`_convert_edgar_json_to_text`](../../core/ingestion_worker/sources/historical_edgar.py) turns each distinct fact into its own `FinancialDocument`. The document's `content` is one sentence:
 
 ```text
-In the {form} filing for fiscal year {fy} period {fp}, {entityName} reported
-{label} of {val} {unit} as of {end}.
+{entityName} ({ticker}) reported {label} of {val} {unit} {period}.
 ```
 
-The concept's `description` goes in the document's separate `description` field, not in the sentence. The `filed` date becomes the document's `publish_date`.
+`{period}` describes the time the fact covers, taken from `start` and `end` rather than the `fy`/`fp` filing labels:
+
+| Fact | `{period}` |
+|------|------------|
+| Instant (no `start`), e.g. `Assets` | `as of 2024-09-28` |
+| 12-month duration | `for the fiscal year from 2023-10-01 to 2024-09-28` |
+| 3-month duration | `for the quarter from 2023-10-01 to 2023-12-30` |
+| Other durations | `for the 9-month period from 2023-10-01 to 2024-06-29` |
+
+The length is rounded to whole months, so 52/53-week years and 13/14-week quarters are still named correctly.
+
+Before building sentences, the converter:
+
+- **Keeps only financial taxonomies** (`us-gaap` and `ifrs-full`). `dei`, `ffd` and `ecd` facts are skipped.
+- **Deduplicates restatements.** Each concept + unit + `start` + `end` is kept once, with the value from the most recent filing (latest `filed`, then latest `accn`). This about halves the corpus.
+- **Falls back to the concept name** when a concept's `label` is empty.
+
+The `document_id` is `edgar:{ticker}:{taxonomy}:{concept}:{unit}:{start}:{end}`. It leaves out `accn` on purpose: when a later filing restates a period, the upsert into Chroma replaces the old value instead of adding a duplicate.
+
+The concept's `description` goes in the document's separate `description` field, not in the sentence. The `filed` date of the kept fact becomes the document's `publish_date`.
 
 Given the terminology above, keep these limitations in mind:
 
-1. **`fy`/`fp` are filing labels.** The sentence "fiscal year 2025 … as of 2023-09-30" is accurate but can mislead a retriever or LLM. Using `frame`, or `start`/`end`, would describe the period more clearly.
-2. **`start` is left out of the sentence.** It is used in the document's `document_id`, but not in the text. Duration facts therefore read like instant facts, so a 3-month value and a 9-month value with the same `end` become hard to tell apart.
-3. **Duplicates are kept.** Every restatement becomes its own sentence. Filtering to facts with a `frame` (or deduplicating on concept + unit + start + end) would shrink the corpus a lot.
-4. **All taxonomies are included.** `ffd` and `ecd` facts are rarely useful for financial Q&A.
-5. **Descriptions are repeated in every document.** The sentence no longer includes the definition, but each fact's document still stores its concept's full `description`, so the same long text is kept once per fact.
+1. **Labels are raw XBRL labels.** A question about "revenue" has to match "Revenue from Contract with Customer, Excluding Assessed Tax". Mapping common concepts to plain names would likely improve retrieval.
+2. **Trend questions retrieve poorly.** Each document holds a single value, so a question like "how has revenue changed" needs several of the top results to be the same concept in different years, and quarterly values compete with annual ones.
+3. **"Fiscal year" assumes the 12-month period is the company's fiscal year.** That holds for 10-K figures, but a 12-month value reported for another reason would be labelled the same way.
+4. **Descriptions are repeated in every document.** The sentence no longer includes the definition, but each fact's document still stores its concept's full `description`, so the same long text is kept once per fact.

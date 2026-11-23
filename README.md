@@ -31,11 +31,11 @@ uv sync
 uv run spacy download en_core_web_sm
 cp .env.example .env      # then set SEC_CONTACT_EMAIL and GEMINI_API_KEY
 uv run pytest
-docker run -d --name chroma -p 8000:8000 -v "$PWD/../../data/chroma_db:/data" chromadb/chroma:1.5.9
+docker compose -f ../../docker-compose.yml up -d   # starts Chroma (port 8000) and Jaeger for Chroma traces (UI on port 16686)
 uv run python main.py     # fetches EDGAR facts for 10 large companies, embeds them, stores them in Chroma, then answers a sample question with Gemini
 ```
 
-The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. Without `GEMINI_API_KEY`, the worker still runs every other stage but skips the answer at the end. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
+The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. Without `GEMINI_API_KEY`, the worker still runs every other stage but skips the answer at the end. Chroma sends OpenTelemetry traces to Jaeger, which you can browse at <http://localhost:16686>. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
 
 ## Repository layout
 
@@ -47,14 +47,15 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 │   └── frontend/           # user interface (planned)
 ├── data/
 │   └── chroma_db/          # Chroma server data (mounted into the container)
-└── docs/                   # project documentation (see index below)
+├── docs/                   # project documentation (see index below)
+└── docker-compose.yml      # local Chroma server and Jaeger tracing UI
 ```
 
 ## Documentation index
 
 ### Setup guides
 
-- [Ingestion Worker: Environment Setup](docs/setup_guides/ingestion_worker.md): installing uv and Python, syncing dependencies, downloading the spaCy model, configuring environment variables, running the worker and tests, managing packages, and configuring VS Code.
+- [Ingestion Worker: Environment Setup](docs/setup_guides/ingestion_worker.md): installing uv and Python, syncing dependencies, downloading the spaCy model, configuring environment variables, starting Chroma and Jaeger with Docker Compose, viewing Chroma traces, running the worker and tests, managing packages, and configuring VS Code.
 
 ### Data sources
 

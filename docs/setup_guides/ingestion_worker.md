@@ -8,7 +8,7 @@ This guide covers setting up a local development environment for the ingestion w
 |------|---------|-------|
 | [uv](https://docs.astral.sh/uv/) | recent release | Manages the Python version, virtual environment, and dependencies |
 | Python | 3.15.2 | Pinned in `.python-version`. uv installs it for you if it's missing |
-| [Docker](https://docs.docker.com/get-docker/) | recent release | Runs the Chroma vector database server |
+| [Docker](https://docs.docker.com/get-docker/) with Docker Compose | recent release | Runs the Chroma vector database server and the Jaeger tracing UI |
 
 ### Install uv
 
@@ -81,21 +81,47 @@ cp .env.example .env
 
 ### 4. Start the Chroma server
 
-The worker writes embeddings to a [Chroma](https://docs.trychroma.com/) server over HTTP. Start one in Docker, storing its data in the repository's `data/chroma_db/` folder:
+The worker writes embeddings to a [Chroma](https://docs.trychroma.com/) server over HTTP. The repository's [`docker-compose.yml`](../../docker-compose.yml) starts two containers:
+
+| Service | Image | Port | Purpose |
+|---------|-------|------|---------|
+| `chroma` | `chromadb/chroma:1.5.9` | `8000` | The Chroma server. Its data is stored in the repository's `data/chroma_db/` folder |
+| `jaeger` | `jaegertracing/jaeger:2.5.0` | `16686` (UI), `4317` (OTLP gRPC) | Receives Chroma's OpenTelemetry traces and shows them in a web UI |
+
+Start them from the ingestion worker directory (the `-f` flag points at the file in the repository root):
 
 ```bash
-docker run -d --name chroma -p 8000:8000 \
-  -v "$PWD/../../data/chroma_db:/data" \
-  chromadb/chroma:1.5.9
+docker compose -f ../../docker-compose.yml up -d
 ```
 
-Check that it's up:
+Check that Chroma is up:
 
 ```bash
 curl localhost:8000/api/v2/heartbeat
 ```
 
-The data persists in `data/chroma_db/` after the container stops. Use `docker stop chroma` to stop the server and `docker start chroma` to start it again.
+The data persists in `data/chroma_db/` after the containers stop or are removed. Common commands:
+
+```bash
+docker compose -f ../../docker-compose.yml stop     # stop the containers
+docker compose -f ../../docker-compose.yml start    # start them again
+docker compose -f ../../docker-compose.yml down     # stop and remove the containers (data is kept)
+docker compose -f ../../docker-compose.yml logs -f chroma   # follow Chroma's logs
+```
+
+#### Viewing Chroma telemetry
+
+Chroma has OpenTelemetry tracing built in. The compose file turns it on with two environment variables, `CHROMA_OPEN_TELEMETRY__ENDPOINT` (set to Jaeger's OTLP gRPC port, `http://jaeger:4317`) and `CHROMA_OPEN_TELEMETRY__SERVICE_NAME` (set to `chroma`).
+
+To see the traces:
+
+1. Run the worker (or any other Chroma request) so there is something to trace.
+2. Open the Jaeger UI at <http://localhost:16686>.
+3. Select the `chroma` service and click **Find Traces**. Each trace shows one request, such as an upsert or a query, with the time spent in each step.
+
+Don't set `RUST_LOG` on the `chroma` service. Chroma applies it to traces as well as to logs, and at `info` level it exports no request traces at all.
+
+Chroma also exports OpenTelemetry metrics, which Jaeger doesn't accept. Its logs therefore show an error about once a minute, ending in `unknown service opentelemetry.proto.collector.metrics.v1.MetricsService`. This is harmless: traces are still exported.
 
 The worker uses the HTTP-only `chromadb-client` package instead of the full `chromadb` package, which can't run in-process on Python 3.15: it depends on `onnxruntime`, which has no Python 3.15 wheels yet.
 
@@ -191,7 +217,11 @@ Point the Python extension at the project interpreter:
 
 **`❌ SEC_CONTACT_EMAIL is missing from the .env file.`**: Create `.env` from `.env.example` and set `SEC_CONTACT_EMAIL`. See [Configure environment variables](#3-configure-environment-variables).
 
-**Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker start chroma`, or see [Start the Chroma server](#4-start-the-chroma-server).
+**Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker compose -f ../../docker-compose.yml up -d`, or see [Start the Chroma server](#4-start-the-chroma-server).
+
+**`Conflict. The container name "/chroma" is already in use`**: A `chroma` container from an earlier `docker run` still exists. Remove it with `docker rm -f chroma` (the data in `data/chroma_db/` is kept), then run `docker compose -f ../../docker-compose.yml up -d` again.
+
+**No `chroma` service in the Jaeger UI**: Jaeger only lists a service after it receives a trace from it. Send a request to Chroma (for example, run the worker) and refresh the page. If it still doesn't appear, make sure `RUST_LOG` isn't set on the `chroma` service (see [Viewing Chroma telemetry](#viewing-chroma-telemetry)), then check `docker compose -f ../../docker-compose.yml logs chroma` for trace export errors. The metrics export errors are expected and can be ignored.
 
 **`⚠️ Generation skipped: ...`**: The Gemini call failed after all retries. Check that `GEMINI_API_KEY` is set and valid, and that `GEMINI_MODEL_NAME` names a model your key can access. The earlier stages' output isn't affected.
 

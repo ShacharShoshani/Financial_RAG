@@ -1,0 +1,33 @@
+# Local infrastructure for the Financial RAG project.
+#
+#   docker compose up -d     # start Chroma and Jaeger
+#   docker compose down      # stop and remove the containers (data in data/chroma_db/ is kept)
+#
+# Chroma API:  http://localhost:8000
+# Jaeger UI:   http://localhost:16686  (traces from Chroma, service "chroma")
+
+services:
+  chroma:
+    image: chromadb/chroma:1.5.9
+    container_name: chroma
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/chroma_db:/data
+    environment:
+      # Send OpenTelemetry traces to Jaeger over OTLP/gRPC.
+      CHROMA_OPEN_TELEMETRY__ENDPOINT: "http://jaeger:4317"
+      CHROMA_OPEN_TELEMETRY__SERVICE_NAME: "chroma"
+      # Don't set RUST_LOG here: it filters spans as well as logs, and at
+      # "info" level Chroma exports no request traces.
+    depends_on:
+      - jaeger
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/jaeger:2.5.0
+    container_name: jaeger
+    ports:
+      - "16686:16686"   # Jaeger web UI
+      - "4317:4317"     # OTLP gRPC receiver
+    restart: unless-stopped

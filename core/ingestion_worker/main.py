@@ -18,8 +18,8 @@ EMBEDDING_BATCH_SIZE = 64
 # boundary is still fully contained in at least one chunk.
 CHUNK_OVERLAP_SUBWORDS = 32
 
-USER_QUESTION = "How has Apple's revenue changed over the last few years?"
-RETRIEVAL_TOP_K = 5
+USER_QUESTION = "Describe Apple's financial data in plain english"
+RETRIEVAL_TOP_K = 10
 
 TARGET_COMPANIES = [
     ("AAPL", "320193"),    # Apple Inc.

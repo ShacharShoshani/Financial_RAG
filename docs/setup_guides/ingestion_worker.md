@@ -87,11 +87,12 @@ The worker writes embeddings to a [Chroma](https://docs.trychroma.com/) server o
 |---------|-------|------|---------|
 | `chroma` | `chromadb/chroma:1.5.9` | `8000` | The Chroma server. Its data is stored in the repository's `data/chroma_db/` folder |
 | `jaeger` | `jaegertracing/jaeger:2.5.0` | `16686` (UI), `4317` (OTLP gRPC) | Receives Chroma's OpenTelemetry traces and shows them in a web UI |
+| `backend` | built from `core/web_app/backend/Dockerfile` | `3000` | The backend API. The worker doesn't need it; see the [backend setup guide](backend.md#run-with-docker) |
 
-Start them from the ingestion worker directory (the `-f` flag points at the file in the repository root):
+Start Chroma from the ingestion worker directory (the `-f` flag points at the file in the repository root). Naming the `chroma` service starts Jaeger with it, and skips building the backend image:
 
 ```bash
-docker compose -f ../../docker-compose.yml up -d
+docker compose -f ../../docker-compose.yml up -d chroma
 ```
 
 Check that Chroma is up:
@@ -217,7 +218,7 @@ Point the Python extension at the project interpreter:
 
 **`❌ SEC_CONTACT_EMAIL is missing from the .env file.`**: Create `.env` from `.env.example` and set `SEC_CONTACT_EMAIL`. See [Configure environment variables](#3-configure-environment-variables).
 
-**Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker compose -f ../../docker-compose.yml up -d`, or see [Start the Chroma server](#4-start-the-chroma-server).
+**Connection refused or `Could not connect to a Chroma server`**: The Chroma server isn't running, or `CHROMA_HOST`/`CHROMA_PORT` point somewhere else. Run `docker compose -f ../../docker-compose.yml up -d chroma`, or see [Start the Chroma server](#4-start-the-chroma-server).
 
 **`Conflict. The container name "/chroma" is already in use`**: A `chroma` container from an earlier `docker run` still exists. Remove it with `docker rm -f chroma` (the data in `data/chroma_db/` is kept), then run `docker compose -f ../../docker-compose.yml up -d` again.
 

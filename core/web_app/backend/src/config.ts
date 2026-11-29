@@ -1,0 +1,65 @@
+/**
+ * Runtime configuration read from environment variables.
+ *
+ * Variable names match the ingestion worker's .env where they overlap, so the
+ * two services can point at the same Chroma collection and Gemini model.
+ */
+
+function required(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable ${name}`);
+  }
+  return value;
+}
+
+function optional(name: string, fallback: string): string {
+  return process.env[name]?.trim() || fallback;
+}
+
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`Environment variable ${name} must be a positive integer, got "${raw}"`);
+  }
+  return value;
+}
+
+export interface Config {
+  port: number;
+  corsOrigins: string[];
+  rateLimitMax: number;
+  chroma: {
+    host: string;
+    port: number;
+    collection: string;
+  };
+  retrievalTopK: number;
+  gemini: {
+    apiKey: string;
+    modelName: string;
+  };
+}
+
+export function loadConfig(): Config {
+  return {
+    port: positiveInt("PORT", 3000),
+    corsOrigins: optional("CORS_ORIGINS", "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    rateLimitMax: positiveInt("RATE_LIMIT_MAX", 100),
+    chroma: {
+      host: optional("CHROMA_HOST", "localhost"),
+      port: positiveInt("CHROMA_PORT", 8000),
+      collection: optional("CHROMA_COLLECTION", "financial_chunks"),
+    },
+    retrievalTopK: positiveInt("RETRIEVAL_TOP_K", 10),
+    gemini: {
+      apiKey: required("GEMINI_API_KEY"),
+      modelName: required("GEMINI_MODEL_NAME"),
+    },
+  };
+}

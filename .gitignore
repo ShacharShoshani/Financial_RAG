@@ -16,8 +16,9 @@ htmlcov/
 .env.*
 !.env.example
 
-# Node (frontend)
+# Node (web app)
 node_modules/
+dist/
 
 # Ignore local data ingestion storage
 .data/

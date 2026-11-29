@@ -1,8 +1,11 @@
 # Local infrastructure for the Financial RAG project.
 #
-#   docker compose up -d     # start Chroma and Jaeger
-#   docker compose down      # stop and remove the containers (data in data/chroma_db/ is kept)
+#   docker compose up -d                 # start Chroma, Jaeger and the backend API
+#   docker compose up -d chroma          # start only Chroma (and Jaeger), e.g. for the ingestion worker
+#   docker compose up -d --build backend # rebuild and restart the backend after code changes
+#   docker compose down                  # stop and remove the containers (data in data/chroma_db/ is kept)
 #
+# Backend API: http://localhost:3000  (POST /api/ask, GET /health)
 # Chroma API:  http://localhost:8000
 # Jaeger UI:   http://localhost:16686  (traces from Chroma, service "chroma")
 
@@ -30,4 +33,27 @@ services:
     ports:
       - "16686:16686"   # Jaeger web UI
       - "4317:4317"     # OTLP gRPC receiver
+    restart: unless-stopped
+
+  backend:
+    build:
+      # The npm workspace root, which holds the lockfile the image installs from.
+      context: ./core/web_app
+      dockerfile: backend/Dockerfile
+    image: financial-rag-backend
+    container_name: backend
+    ports:
+      - "3000:3000"
+    # Gemini key and model, CORS and rate-limit settings. Copy
+    # core/web_app/backend/.env.example to create it.
+    env_file:
+      - path: ./core/web_app/backend/.env
+        required: false
+    environment:
+      # Override the .env values that differ inside the compose network.
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      PORT: "3000"
+    depends_on:
+      - chroma
     restart: unless-stopped

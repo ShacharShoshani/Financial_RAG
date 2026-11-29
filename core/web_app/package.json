@@ -5,13 +5,15 @@
   "description": "Web app components (backend API and frontend) for the financial RAG project",
   "type": "module",
   "workspaces": [
-    "backend"
+    "backend",
+    "frontend"
   ],
   "engines": {
     "node": ">=26.13.1"
   },
   "scripts": {
     "dev:backend": "npm run dev --workspace=@financial-rag/backend",
+    "dev:frontend": "npm run dev --workspace=@financial-rag/frontend",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }

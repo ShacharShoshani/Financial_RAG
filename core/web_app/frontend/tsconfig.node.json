@@ -1,0 +1,12 @@
+{
+  // vite.config.ts, which runs in Node rather than the browser.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noEmit": true,
+    "sourceMap": false
+  },
+  "include": ["vite.config.ts"]
+}

@@ -14,6 +14,8 @@ FROM node:${NODE_VERSION}-slim AS base
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY backend/package.json backend/
+# npm ci checks the lockfile against every workspace's package.json.
+COPY frontend/package.json frontend/
 
 # ---- build: compile TypeScript with the dev dependencies
 FROM base AS build

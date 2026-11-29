@@ -1,0 +1,55 @@
+import { useEffect, useRef } from "react";
+import { useChat } from "../messaging";
+import { Composer } from "./Composer";
+import { MessageBubble } from "./MessageBubble";
+
+export function ChatPage() {
+  const { messages, isSending, send, clear } = useChat();
+  const endRef = useRef<HTMLDivElement>(null);
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, isSending]);
+
+  return (
+    <div className="chat">
+      <header className="chat__header">
+        <div>
+          <h1>Financial RAG</h1>
+          <p>Ask about public companies' financials. Answers cite SEC EDGAR filings.</p>
+        </div>
+        <button
+          type="button"
+          className="button button--ghost"
+          onClick={clear}
+          disabled={messages.length === 0 && !isSending}
+        >
+          Clear chat
+        </button>
+      </header>
+
+      <main className="chat__messages" aria-live="polite">
+        {messages.length === 0 && (
+          <div className="chat__empty">
+            <p>No messages yet.</p>
+            <p>Try: “What was Apple's revenue in fiscal 2025?”</p>
+          </div>
+        )}
+        {messages.map((message) => (
+          <MessageBubble key={message.id} message={message} />
+        ))}
+        {isSending && (
+          <div className="bubble bubble--assistant bubble--pending" aria-label="Waiting for the answer">
+            <span className="dot" />
+            <span className="dot" />
+            <span className="dot" />
+          </div>
+        )}
+        <div ref={endRef} />
+      </main>
+
+      <Composer onSend={send} disabled={isSending} />
+    </div>
+  );
+}

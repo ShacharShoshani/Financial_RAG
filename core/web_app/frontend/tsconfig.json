@@ -1,0 +1,14 @@
+{
+  // Browser code in src/. Vite bundles it, so tsc only type-checks.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "noEmit": true,
+    "sourceMap": false
+  },
+  "include": ["src"]
+}

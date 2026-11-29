@@ -10,7 +10,7 @@ The project pulls financial data from public sources such as SEC EDGAR, turns it
 |-----------|----------|-------|
 | Ingestion worker | [`core/ingestion_worker/`](core/ingestion_worker/) | In progress |
 | Backend | [`core/web_app/backend/`](core/web_app/backend/) | In progress |
-| Frontend | [`core/web_app/frontend/`](core/web_app/frontend/) | Not started |
+| Frontend | [`core/web_app/frontend/`](core/web_app/frontend/) | In progress |
 | Vector store | [`data/chroma_db/`](data/chroma_db/) | In progress |
 
 ### Ingestion worker
@@ -25,10 +25,17 @@ The ingestion worker is a Python service (managed with [uv](https://docs.astral.
 
 ### Backend
 
-The backend is an Express 5 API written in TypeScript, in the `@financial-rag/backend` package of the npm workspace in [`core/web_app/`](core/web_app/). That workspace will also hold the frontend. `POST /api/ask` takes a user's prompt and answers it with the same retrieve-and-generate flow as the ingestion worker's last two stages: it embeds the prompt with `all-MiniLM-L6-v2` (the ONNX port run by transformers.js, so the vectors match the stored ones), queries Chroma for the nearest chunks, and asks Gemini to answer from those chunks only. The Gemini model is set by `GEMINI_MODEL_NAME`.
+The backend is an Express 5 API written in TypeScript, in the `@financial-rag/backend` package of the npm workspace in [`core/web_app/`](core/web_app/). `POST /api/ask` takes a user's prompt and answers it with the same retrieve-and-generate flow as the ingestion worker's last two stages: it embeds the prompt with `all-MiniLM-L6-v2` (the ONNX port run by transformers.js, so the vectors match the stored ones), queries Chroma for the nearest chunks, and asks Gemini to answer from those chunks only. The Gemini model is set by `GEMINI_MODEL_NAME`.
 
 - **`applyBaseMiddleware`** ([`middleware/base.ts`](core/web_app/backend/src/middleware/base.ts)) registers the middleware every route shares: request logging (morgan), security headers (helmet), CORS, a per-IP rate limit on `/api` (express-rate-limit), a 16 KB JSON body limit, and a query parser that keeps one string per parameter.
 - **`RagService`** ([`services/rag.ts`](core/web_app/backend/src/services/rag.ts)) runs embed → retrieve → generate and returns the answer with its numbered sources.
+
+### Frontend
+
+The frontend is a React + TypeScript chat page built with Vite, in the `@financial-rag/frontend` package of the same workspace. It sends each prompt to `POST /api/ask` with the Fetch API and shows the answer with its cited sources. Messages are kept in the browser's `localStorage` for now.
+
+- **Messaging module** ([`src/messaging/`](core/web_app/frontend/src/messaging/)) owns all backend calls (`api.ts`) and message storage (`storage.ts`, behind a `MessageStore` interface). The `useChat` hook connects the two to the UI.
+- The app calls `/api` on its own origin: the Vite dev server forwards it to the backend in development, and nginx does in Docker, so no CORS setup is needed.
 
 ## Quick start
 
@@ -52,7 +59,9 @@ cp backend/.env.example backend/.env   # then set GEMINI_API_KEY and GEMINI_MODE
 npm run dev:backend                    # http://localhost:3000, then POST {"prompt": "..."} to /api/ask
 ```
 
-Or run the backend in Docker alongside Chroma: create `core/web_app/backend/.env` as above, then run `docker compose up -d --build` from the repository root.
+Start the chat UI in a second terminal with `npm run dev:frontend` (http://localhost:5173).
+
+Or run everything in Docker: create `core/web_app/backend/.env` as above, then run `docker compose up -d --build` from the repository root and open http://localhost:8080.
 
 The SEC requires a contact email in the `User-Agent` header of every request, so `SEC_CONTACT_EMAIL` must be set. Without `GEMINI_API_KEY`, the worker still runs every other stage but skips the answer at the end. Chroma sends OpenTelemetry traces to Jaeger, which you can browse at <http://localhost:16686>. See the [ingestion worker setup guide](docs/setup_guides/ingestion_worker.md) for the full instructions.
 
@@ -64,11 +73,11 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 │   ├── ingestion_worker/   # fetching, embedding, storage, retrieval, and answer generation (Python)
 │   └── web_app/            # npm workspace for the web app (TypeScript, Node 26)
 │       ├── backend/        # Express API: retrieve from Chroma, answer with Gemini
-│       └── frontend/       # user interface (planned)
+│       └── frontend/       # React chat UI (Vite), served by nginx in Docker
 ├── data/
 │   └── chroma_db/          # Chroma server data (mounted into the container)
 ├── docs/                   # project documentation (see index below)
-└── docker-compose.yml      # local Chroma server, Jaeger tracing UI, and the backend API
+└── docker-compose.yml      # local Chroma server, Jaeger tracing UI, the backend API and the frontend
 ```
 
 ## Documentation index
@@ -78,6 +87,8 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 - [Ingestion Worker: Environment Setup](docs/setup_guides/ingestion_worker.md): installing uv and Python, syncing dependencies, downloading the spaCy model, configuring environment variables, starting Chroma and Jaeger with Docker Compose, viewing Chroma traces, running the worker and tests, managing packages, and configuring VS Code.
 
 - [Backend: Environment Setup](docs/setup_guides/backend.md): installing Node with nvm, installing the workspace, configuring environment variables, running the API, and calling `POST /api/ask` from Thunder Client.
+
+- [Frontend: Environment Setup](docs/setup_guides/frontend.md): how the messaging module is organised, running the chat UI with the Vite dev server, and running it in Docker behind nginx.
 
 ### Data sources
 

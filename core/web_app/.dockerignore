@@ -1,4 +1,4 @@
-# Build context for the web app images (see backend/Dockerfile).
+# Build context for the web app images (see backend/Dockerfile and frontend/Dockerfile).
 # Dependencies and build output are recreated inside the image.
 **/node_modules
 **/dist
@@ -6,5 +6,4 @@
 **/.env
 **/.env.*
 !**/.env.example
-frontend
 **/.DS_Store

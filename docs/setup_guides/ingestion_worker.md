@@ -74,7 +74,7 @@ cp .env.example .env
 | `CHROMA_PORT` | no | Port of the Chroma server. Defaults to `8000` |
 | `CHROMA_COLLECTION` | no | Collection that stores the embedded chunks. Defaults to `financial_chunks` |
 | `CHROMA_DATA_DIR` | no | Chroma's data directory on this machine. The worker measures it to report how much disk the run added. Defaults to the repository's `data/chroma_db/`, the folder `docker-compose.yml` mounts. If the folder doesn't exist (for example, Chroma runs on another host), disk usage isn't reported |
-| `DATA_LOOKBACK_DAYS` | no | How far back to ingest, in days. Only facts whose latest filing was filed in this window are stored, for every company with a ticker. Defaults to `365` (the last year). Must be a positive whole number |
+| `DATA_LOOKBACK_DAYS` | no | How far back to ingest, in days. Only facts whose latest filing was filed in this window are stored, for every company with a ticker. Defaults to `30`. Must be a positive whole number |
 | `HF_TOKEN` | no | Hugging Face token used to download the embedding model. Without it, downloads work but are rate-limited |
 | `GEMINI_API_KEY` | for the answer stage | Gemini API key used to generate the final answer. If it's missing or invalid, the worker skips the answer and still finishes the other stages |
 | `GEMINI_MODEL_NAME` | no | Gemini model used to generate the answer. Defaults to `gemini-3.5-flash-lite` |
@@ -160,7 +160,7 @@ To ask a different question, change `USER_QUESTION` in `main.py`.
 
 Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them. Shortening `DATA_LOOKBACK_DAYS` doesn't remove chunks an earlier, longer run stored.
 
-The lookback window sets how much data a run stores. The default of one year covers several million facts from several thousand companies, and embedding them can take hours on a CPU. Start with a short window, such as `DATA_LOOKBACK_DAYS=7`, to check your setup.
+The lookback window sets how much data a run stores. The default is 30 days. A full year (`DATA_LOOKBACK_DAYS=365`) covers several million facts from several thousand companies: embedding them can take hours on a laptop, and Chroma keeps its search index in memory, so a year's vectors (over 8 GB) exceed Docker Desktop's default memory limit on a 16 GB Mac. Watch `docker stats chroma` during a run to see how much memory your window needs. To check your setup quickly, use a shorter window, such as `DATA_LOOKBACK_DAYS=7`.
 
 On the first run, the worker downloads the SEC Company Facts bulk dataset (about 1 GB compressed) and extracts it into `.data/sec_historical/`, along with the SEC ticker map (`company_tickers.json`). Both steps show a progress bar. The download is written to `companyfacts.zip.part` and extraction to `companyfacts.partial/`, each renamed only once complete, so an interrupted run is redone cleanly the next time. Later runs reuse the extracted files and skip the download. To download a fresh copy, delete `.data/sec_historical/`.
 

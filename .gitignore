@@ -28,6 +28,11 @@ data/*
 # Generated vector DB data (keep the folder itself)
 !data/chroma_db/.gitkeep
 
+# Claude Code: share settings.json and hooks/, keep personal settings and logs local
+.claude/settings.local.json
+.claude/**/*.log
+.claude/logs/
+
 # OS / editors
 .DS_Store
 .idea/

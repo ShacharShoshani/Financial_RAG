@@ -11,9 +11,7 @@ from tqdm import tqdm
 from sources.base import BaseFetcher
 from schemas.document import FinancialDocument
 
-COMPANYFACTS_ZIP_URL = (
-    "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
-)
+COMPANYFACTS_ZIP_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
 
 # Taxonomies that hold financial statement data. 'dei' (cover-page details),
 # 'ffd' (filing fees) and 'ecd' (executive compensation) are skipped: they are
@@ -22,6 +20,7 @@ FINANCIAL_TAXONOMIES = {"us-gaap", "ifrs-full"}
 
 # Average days per month, used to turn a reporting period into a length in months.
 DAYS_PER_MONTH = 30.44
+
 
 class HistoricalEdgarFetcher(BaseFetcher):
     """
@@ -65,19 +64,20 @@ class HistoricalEdgarFetcher(BaseFetcher):
                 total_size = int(response.headers.get("content-length", 0))
 
                 # Configure the tqdm progress bar
-                with open(self.zip_path, "wb") as f, tqdm(
-                    desc="Downloading companyfacts.zip",
-                    total=total_size,
-                    unit="iB",
-                    unit_scale=True,
-                    unit_divisor=1024,
-                ) as progress_bar:
+                with (
+                    open(self.zip_path, "wb") as f,
+                    tqdm(
+                        desc="Downloading companyfacts.zip",
+                        total=total_size,
+                        unit="iB",
+                        unit_scale=True,
+                        unit_divisor=1024,
+                    ) as progress_bar,
+                ):
                     for chunk in response.iter_content(chunk_size=8192):
                         if chunk:  # filter out keep-alive new chunks
                             f.write(chunk)
-                            progress_bar.update(
-                                len(chunk)
-                            )  # Update the bar by the chunk size
+                            progress_bar.update(len(chunk))  # Update the bar by the chunk size
             print("Download complete.")
 
         print("Extracting JSON files (this process does not use tqdm, please wait)...")
@@ -94,9 +94,7 @@ class HistoricalEdgarFetcher(BaseFetcher):
         """
         if filed:
             try:
-                return datetime.strptime(filed, "%Y-%m-%d").replace(
-                    tzinfo=timezone.utc
-                )
+                return datetime.strptime(filed, "%Y-%m-%d").replace(tzinfo=timezone.utc)
             except ValueError:
                 pass
         return datetime.now(timezone.utc)
@@ -120,9 +118,7 @@ class HistoricalEdgarFetcher(BaseFetcher):
             return f"as of {end}"
 
         try:
-            days = (
-                datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")
-            ).days
+            days = (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days
         except ValueError:
             return f"for the period from {start} to {end}"
 
@@ -217,15 +213,17 @@ class HistoricalEdgarFetcher(BaseFetcher):
                         # both a 3-month and a year-to-date value ending on the same
                         # date. The filing is left out on purpose, so a restatement
                         # replaces the earlier value instead of adding a duplicate.
-                        document_id = ":".join([
-                            "edgar",
-                            ticker,
-                            taxonomy,
-                            concept_key,
-                            unit,
-                            start_date,
-                            end_date,
-                        ])
+                        document_id = ":".join(
+                            [
+                                "edgar",
+                                ticker,
+                                taxonomy,
+                                concept_key,
+                                unit,
+                                start_date,
+                                end_date,
+                            ]
+                        )
 
                         documents.append(
                             FinancialDocument(
@@ -263,18 +261,14 @@ class HistoricalEdgarFetcher(BaseFetcher):
         # We expect the pipeline to pass the mapped CIK via kwargs.
         cik = kwargs.get("cik")
         if not cik:
-            raise ValueError(
-                f"A CIK must be provided to fetch EDGAR data for {ticker}."
-            )
+            raise ValueError(f"A CIK must be provided to fetch EDGAR data for {ticker}.")
 
         padded_cik = str(cik).zfill(10)
         file_name = f"CIK{padded_cik}.json"
         file_path = self.extracted_dir / file_name
 
         if not file_path.exists():
-            print(
-                f"Warning: No historical file found for {ticker} (CIK: {padded_cik})."
-            )
+            print(f"Warning: No historical file found for {ticker} (CIK: {padded_cik}).")
             return None
 
         # Read the local JSON file

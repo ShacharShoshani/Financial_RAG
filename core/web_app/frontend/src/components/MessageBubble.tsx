@@ -32,7 +32,10 @@ function SourceItem({ source }: { source: Source }) {
 }
 
 export function MessageBubble({ message }: { message: ChatMessage }) {
-  const time = new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const classes = ["bubble", `bubble--${message.role}`, message.isError ? "bubble--error" : ""]
     .filter(Boolean)
     .join(" ");

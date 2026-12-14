@@ -40,7 +40,10 @@ export function ChatPage() {
           <MessageBubble key={message.id} message={message} />
         ))}
         {isSending && (
-          <div className="bubble bubble--assistant bubble--pending" aria-label="Waiting for the answer">
+          <div
+            className="bubble bubble--assistant bubble--pending"
+            aria-label="Waiting for the answer"
+          >
             <span className="dot" />
             <span className="dot" />
             <span className="dot" />

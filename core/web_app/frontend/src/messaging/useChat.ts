@@ -12,7 +12,11 @@ function newId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function createMessage(role: MessageRole, content: string, extra: Partial<ChatMessage> = {}): ChatMessage {
+function createMessage(
+  role: MessageRole,
+  content: string,
+  extra: Partial<ChatMessage> = {},
+): ChatMessage {
   return { id: newId(), role, content, createdAt: new Date().toISOString(), ...extra };
 }
 

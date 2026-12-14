@@ -96,6 +96,8 @@ def test_tokenized_context_tokens_must_be_strings(financial_document):
 def test_tokenized_context_offsets_must_match_tokens(financial_document):
     """Test that a token/offset length mismatch is rejected."""
     with pytest.raises(ValidationError) as exc_info:
-        TokenizedContext(document=financial_document, tokens=["Apple", "reported"], token_offsets=[0])
+        TokenizedContext(
+            document=financial_document, tokens=["Apple", "reported"], token_offsets=[0]
+        )
 
     assert "token_offsets must have one entry per token" in str(exc_info.value)

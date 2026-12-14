@@ -103,4 +103,6 @@ def test_oversized_token_becomes_its_own_chunk():
 
 def test_overlap_must_be_smaller_than_budget():
     with pytest.raises(ValueError):
-        chunk_tokenized_context(make_context("a b"), FakeTokenizer(), max_subwords=2, overlap_subwords=2)
+        chunk_tokenized_context(
+            make_context("a b"), FakeTokenizer(), max_subwords=2, overlap_subwords=2
+        )

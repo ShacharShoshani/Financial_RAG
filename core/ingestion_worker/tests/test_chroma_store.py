@@ -43,7 +43,10 @@ class FakeClient:
         return self.max_batch_size
 
 
-def make_context(document_id: str = "edgar:AAPL:us-gaap:Revenues:USD::2025-09-27:0000320193-25-000079", chunk_index: int = 0) -> EmbeddingContext:
+def make_context(
+    document_id: str = "edgar:AAPL:us-gaap:Revenues:USD::2025-09-27:0000320193-25-000079",
+    chunk_index: int = 0,
+) -> EmbeddingContext:
     document = FinancialDocument(
         document_id=document_id,
         title="AAPL Revenues as of 2025-09-27",
@@ -56,7 +59,9 @@ def make_context(document_id: str = "edgar:AAPL:us-gaap:Revenues:USD::2025-09-27
     )
     tokens = ["Revenue", "was", "100."]
     return EmbeddingContext(
-        tokenized_context=TokenizedContext(document=document, tokens=tokens, token_offsets=[0, 8, 12]),
+        tokenized_context=TokenizedContext(
+            document=document, tokens=tokens, token_offsets=[0, 8, 12]
+        ),
         chunk=TextChunk(index=chunk_index, text="Revenue was 100.", token_start=0, token_end=3),
         embedding=[0.1, 0.2, 0.3],
     )
@@ -71,8 +76,12 @@ def fake_client(monkeypatch) -> FakeClient:
 
 def test_chunk_id_is_stable_and_distinguishes_chunks():
     assert chroma._chunk_id(make_context()) == chroma._chunk_id(make_context())
-    assert chroma._chunk_id(make_context(chunk_index=0)) != chroma._chunk_id(make_context(chunk_index=1))
-    assert chroma._chunk_id(make_context(document_id="A")) != chroma._chunk_id(make_context(document_id="B"))
+    assert chroma._chunk_id(make_context(chunk_index=0)) != chroma._chunk_id(
+        make_context(chunk_index=1)
+    )
+    assert chroma._chunk_id(make_context(document_id="A")) != chroma._chunk_id(
+        make_context(document_id="B")
+    )
 
 
 def test_chunk_id_ignores_title_and_date():

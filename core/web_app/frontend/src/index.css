@@ -12,7 +12,12 @@
   --error-border: #e8a3a3;
   --error-text: #8a1c1c;
 
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);

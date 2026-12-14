@@ -11,7 +11,9 @@ await warmUpEmbedder();
 
 const server = app.listen(config.port, (err) => {
   if (err) throw err;
-  console.log(`Backend listening on http://localhost:${config.port} (LLM: ${config.gemini.modelName})`);
+  console.log(
+    `Backend listening on http://localhost:${config.port} (LLM: ${config.gemini.modelName})`,
+  );
 });
 
 // `docker stop` and Ctrl+C: stop accepting connections, let in-flight requests

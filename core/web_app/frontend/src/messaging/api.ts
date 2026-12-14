@@ -63,7 +63,9 @@ export async function askBackend(prompt: string, signal?: AbortSignal): Promise<
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError("Could not reach the backend. Check your connection and that the backend is running.");
+    throw new ApiError(
+      "Could not reach the backend. Check your connection and that the backend is running.",
+    );
   }
 
   if (!response.ok) {

@@ -1,6 +1,7 @@
 from pydantic import BaseModel, model_validator
 from .document import FinancialDocument
 
+
 class TokenizedContext(BaseModel):
     document: FinancialDocument
     tokens: list[str]

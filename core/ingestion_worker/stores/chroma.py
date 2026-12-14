@@ -57,7 +57,9 @@ def fetch_stored_chunk(context: EmbeddingContext) -> StoredChunk | None:
     )
 
 
-def query_similar_chunks(query_embedding: list[float], top_k: int = 5) -> list[tuple[StoredChunk, float]]:
+def query_similar_chunks(
+    query_embedding: list[float], top_k: int = 5
+) -> list[tuple[StoredChunk, float]]:
     """Return the top_k stored chunks nearest to the query embedding.
 
     Each result is paired with its cosine distance (lower is more similar),

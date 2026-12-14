@@ -22,16 +22,16 @@ USER_QUESTION = "Describe Apple's financial data in plain english"
 RETRIEVAL_TOP_K = 10
 
 TARGET_COMPANIES = [
-    ("AAPL", "320193"),    # Apple Inc.
-    ("MSFT", "789019"),    # Microsoft Corp.
+    ("AAPL", "320193"),  # Apple Inc.
+    ("MSFT", "789019"),  # Microsoft Corp.
     ("GOOGL", "1652044"),  # Alphabet Inc.
-    ("AMZN", "1018724"),   # Amazon.com Inc.
-    ("NVDA", "1045810"),   # NVIDIA Corp.
-    ("TSLA", "1318605"),   # Tesla Inc.
-    ("META", "1326801"),   # Meta Platforms Inc.
-    ("WMT", "104169"),     # Walmart Inc.
-    ("JPM", "19617"),      # JPMorgan Chase & Co.
-    ("PANW", "1327567"),   # Palo Alto Networks Inc.
+    ("AMZN", "1018724"),  # Amazon.com Inc.
+    ("NVDA", "1045810"),  # NVIDIA Corp.
+    ("TSLA", "1318605"),  # Tesla Inc.
+    ("META", "1326801"),  # Meta Platforms Inc.
+    ("WMT", "104169"),  # Walmart Inc.
+    ("JPM", "19617"),  # JPMorgan Chase & Co.
+    ("PANW", "1327567"),  # Palo Alto Networks Inc.
 ]
 
 PIPELINE_STAGES = 6
@@ -140,12 +140,16 @@ def main():
         )
 
         embedding_contexts: list[EmbeddingContext] = [
-            EmbeddingContext(tokenized_context=tokenized_context, chunk=chunk, embedding=embedding.tolist())
+            EmbeddingContext(
+                tokenized_context=tokenized_context, chunk=chunk, embedding=embedding.tolist()
+            )
             for (tokenized_context, chunk), embedding in zip(chunked, embeddings)
         ]
 
         first = embedding_contexts[0]
-        print(f"✅ Embedded {len(embedding_contexts)} chunks from {len(tokenized_contexts)} documents")
+        print(
+            f"✅ Embedded {len(embedding_contexts)} chunks from {len(tokenized_contexts)} documents"
+        )
         print("\n  Sample chunk")
         print_detail("Text", preview(first.chunk.text), indent=4)
         print_detail("Dimensions", len(first.embedding), indent=4)
@@ -220,7 +224,9 @@ def main():
         # Generation is the last stage, so a failure here shouldn't discard the
         # work already done: report it and finish instead of exiting with an error.
         try:
-            response = gemini_client.models.generate_content(contents=prompt, model=gemini_model_name)
+            response = gemini_client.models.generate_content(
+                contents=prompt, model=gemini_model_name
+            )
         except Exception as e:
             print(f"\n⚠️  Generation skipped: {e}")
         else:

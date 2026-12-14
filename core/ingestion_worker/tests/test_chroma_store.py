@@ -136,3 +136,25 @@ def test_fetch_stored_chunk_returns_stored_record(fake_client):
 
 def test_fetch_stored_chunk_returns_none_when_missing(fake_client):
     assert chroma.fetch_stored_chunk(make_context()) is None
+
+
+def test_payload_size_counts_id_vector_text_and_metadata():
+    ec = make_context()
+    metadata = chroma._metadata(ec)
+    expected = (
+        len(chroma._chunk_id(ec))
+        + 3 * chroma.FLOAT32_BYTES
+        + len("Revenue was 100.")
+        + sum(len(key) for key in metadata)
+        + sum(
+            chroma.INT64_BYTES if isinstance(value, int) else len(value.encode())
+            for value in metadata.values()
+        )
+    )
+    assert chroma.payload_size_bytes([ec]) == expected
+
+
+def test_payload_size_adds_up_across_chunks():
+    one = chroma.payload_size_bytes([make_context()])
+    assert chroma.payload_size_bytes([make_context(), make_context(chunk_index=1)]) == 2 * one
+    assert chroma.payload_size_bytes([]) == 0

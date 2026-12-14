@@ -73,6 +73,8 @@ cp .env.example .env
 | `CHROMA_HOST` | no | Host of the Chroma server. Defaults to `localhost` |
 | `CHROMA_PORT` | no | Port of the Chroma server. Defaults to `8000` |
 | `CHROMA_COLLECTION` | no | Collection that stores the embedded chunks. Defaults to `financial_chunks` |
+| `CHROMA_DATA_DIR` | no | Chroma's data directory on this machine. The worker measures it to report how much disk the run added. Defaults to the repository's `data/chroma_db/`, the folder `docker-compose.yml` mounts. If the folder doesn't exist (for example, Chroma runs on another host), disk usage isn't reported |
+| `DATA_LOOKBACK_DAYS` | no | How far back to ingest, in days. Only facts whose latest filing was filed in this window are stored, for every company with a ticker. Defaults to `30`. Must be a positive whole number |
 | `HF_TOKEN` | no | Hugging Face token used to download the embedding model. Without it, downloads work but are rate-limited |
 | `GEMINI_API_KEY` | for the answer stage | Gemini API key used to generate the final answer. If it's missing or invalid, the worker skips the answer and still finishes the other stages |
 | `GEMINI_MODEL_NAME` | no | Gemini model used to generate the answer. Defaults to `gemini-3.5-flash-lite` |
@@ -141,18 +143,26 @@ uv run python main.py
 
 The Chroma server must be running (see [Start the Chroma server](#4-start-the-chroma-server)). The worker prints its progress as six numbered stages:
 
-1. **Fetch documents**: downloads the historical EDGAR facts for the companies in `TARGET_COMPANIES`. If a company fails, the worker skips it and continues.
-2. **Tokenize**: tokenizes each document with spaCy.
-3. **Chunk and embed**: splits the documents into overlapping chunks and embeds them with sentence-transformers (`all-MiniLM-L6-v2`).
-4. **Store in vector store**: upserts the chunks into Chroma, then reads one back as a check.
+1. **Select companies**: lists every company that has both a ticker in the SEC's [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) and a Company Facts file. A company with several share classes (such as GOOGL and GOOG) is ingested once, under its first ticker. Filers without a ticker are skipped.
+2. **Ingest**: for one company at a time, reads its facts filed in the last `DATA_LOOKBACK_DAYS` days, tokenizes them with spaCy, splits them into overlapping chunks, embeds them with sentence-transformers (`all-MiniLM-L6-v2`) and upserts them into Chroma. Companies with no facts in the window are skipped, and a company that fails is reported and skipped. Afterwards the worker reads one chunk back as a check.
+3. **Storage volume**: reports, in GB and MB, the data written to Chroma (record IDs, float32 vectors, text and metadata) and how much Chroma's data directory grew on disk, which also counts its indexes. See `CHROMA_DATA_DIR`.
+4. **Ingestion summary**: reports the data you need to size hardware for larger runs:
+   - **Companies**: how many companies were ingested, how many had no facts in the window, how many failed, and the first 10 ingested, with their tickers and CIKs.
+   - **Dataset**: whether the bulk dataset was downloaded, extracted or reused this run, the archive size, the download time and average speed, the extraction time, the extracted size and file count, and the total disk the dataset needs. These show the network speed and disk a new machine needs for the first run.
+   - **Network**: the network interface the run's internet traffic went through (for example `en0 (Wi-Fi)`), its link speed when the OS reports it (macOS doesn't for Wi-Fi), and the data received and sent through it during ingestion. These two totals count every program on the machine, including the embedding model's download from Hugging Face on a first run. Below them, each download the pipeline made (the dataset archive and the ticker map) is listed with its size, time, average speed and latency, which is the time until the SEC server starts responding. Loopback and Docker interfaces are left out, so traffic to a local Chroma server isn't counted.
+   - **Time**: total ingestion time, split by step (downloading and extracting the dataset, loading models, fetching and parsing, tokenizing and chunking, embedding, storing, measuring disk). The step with the largest share limits speed. Embedding speeds up most with a GPU. Storing depends on the Chroma server's CPU and disk, and fetching on disk reads.
+   - **Throughput**: chunks per second overall and for embedding and storing alone. Divide the number of chunks you plan to store by these rates to estimate the run time on this machine.
+   - **Machine**: OS, CPU architecture and cores, the embedding device (`cpu`, `mps` or `cuda`) and the worker's peak memory against the machine's total. Peak memory covers only the worker process, not the Chroma container (see `docker stats chroma`).
 5. **Retrieve**: embeds `USER_QUESTION` with the same model and fetches the `RETRIEVAL_TOP_K` (5) nearest chunks, with their cosine distances.
 6. **Generate answer**: sends the retrieved chunks to Gemini as numbered excerpts and asks for an answer based only on them, with citations like `[1]`. Rate-limit and server errors (429, 5xx) are retried up to 5 times with exponential backoff. If generation still fails, the worker prints a warning and exits normally, keeping the output of the earlier stages.
 
 To ask a different question, change `USER_QUESTION` in `main.py`.
 
-Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them.
+Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them. Shortening `DATA_LOOKBACK_DAYS` doesn't remove chunks an earlier, longer run stored.
 
-On the first run, the worker downloads the SEC Company Facts bulk dataset (about 1 GB compressed) and extracts it into `.data/sec_historical/`. Later runs reuse the extracted files and skip the download. To download a fresh copy, delete `.data/sec_historical/`.
+The lookback window sets how much data a run stores. The default is 30 days. A full year (`DATA_LOOKBACK_DAYS=365`) covers several million facts from several thousand companies: embedding them can take hours on a laptop, and Chroma keeps its search index in memory, so a year's vectors (over 8 GB) exceed Docker Desktop's default memory limit on a 16 GB Mac. Watch `docker stats chroma` during a run to see how much memory your window needs. To check your setup quickly, use a shorter window, such as `DATA_LOOKBACK_DAYS=7`.
+
+On the first run, the worker downloads the SEC Company Facts bulk dataset (about 1 GB compressed) and extracts it into `.data/sec_historical/`, along with the SEC ticker map (`company_tickers.json`). Both steps show a progress bar. The download is written to `companyfacts.zip.part` and extraction to `companyfacts.partial/`, each renamed only once complete, so an interrupted run is redone cleanly the next time. Later runs reuse the extracted files and skip the download. To download a fresh copy, delete `.data/sec_historical/`.
 
 ## Day-to-day usage
 

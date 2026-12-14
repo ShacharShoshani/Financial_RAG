@@ -1,6 +1,7 @@
 """Vector store persistence backed by a Chroma server.
 
-`store_embeddings` and `fetch_stored_chunk` are the public entry points. Their
+`store_embeddings`, `fetch_stored_chunk`, `query_similar_chunks` and
+`payload_size_bytes` are the public entry points. Their
 signatures use project types only, so swapping the database means rewriting
 this file, not main.py.
 """
@@ -15,6 +16,10 @@ from chromadb.api.models.Collection import Collection
 from schemas import EmbeddingContext, StoredChunk
 
 DEFAULT_COLLECTION = "financial_chunks"
+
+# Chroma stores each embedding dimension as a 32-bit float, and integer metadata as 64-bit.
+FLOAT32_BYTES = 4
+INT64_BYTES = 8
 
 
 def store_embeddings(contexts: list[EmbeddingContext]) -> int:
@@ -37,6 +42,25 @@ def store_embeddings(contexts: list[EmbeddingContext]) -> int:
         )
 
     return collection.count()
+
+
+def payload_size_bytes(contexts: list[EmbeddingContext]) -> int:
+    """Size of the data `store_embeddings` writes for these chunks, in bytes.
+
+    Counts the record IDs, embeddings (as float32), document text and metadata
+    keys and values (strings as UTF-8). Chroma's own overhead (the HNSW index,
+    full-text index and SQLite pages) is not included; measure the server's data
+    directory for that.
+    """
+    total = 0
+    for ec in contexts:
+        total += len(_chunk_id(ec).encode())
+        total += len(ec.embedding) * FLOAT32_BYTES
+        total += len(ec.chunk.text.encode())
+        for key, value in _metadata(ec).items():
+            total += len(key.encode())
+            total += INT64_BYTES if isinstance(value, int) else len(value.encode())
+    return total
 
 
 def fetch_stored_chunk(context: EmbeddingContext) -> StoredChunk | None:

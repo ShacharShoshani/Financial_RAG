@@ -1,0 +1,4 @@
+# Generated files and dependencies
+node_modules/
+**/dist/
+package-lock.json

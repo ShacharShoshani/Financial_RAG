@@ -15,6 +15,11 @@
     "dev:backend": "npm run dev --workspace=@financial-rag/backend",
     "dev:frontend": "npm run dev --workspace=@financial-rag/frontend",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
   }
 }

@@ -34,6 +34,8 @@ uv sync                                  # install Python 3.15.2 + locked deps i
 uv run spacy download en_core_web_sm     # spaCy model (not installed by uv sync)
 uv run pytest                            # run all tests
 uv run pytest tests/test_chunking.py -v  # run one test file
+uv run ruff format .                     # format Python (config: [tool.ruff] in pyproject.toml)
+uv run ruff format --check .             # check formatting without writing
 uv run python main.py                    # full pipeline (needs Chroma, network, .env)
 uv add <pkg> / uv add --dev <pkg>        # manage deps; never use pip
 ```
@@ -46,6 +48,8 @@ npm run dev:backend         # API on http://localhost:3000 (tsx watch)
 npm run dev:frontend        # UI on http://localhost:5173 (Vite, proxies /api)
 npm run typecheck           # type-check all packages (the main web app check)
 npm run build               # build all packages
+npm run format              # format with Prettier (config: .prettierrc.json)
+npm run format:check        # check formatting without writing
 ```
 
 **Infrastructure.** Run these from the repo root:
@@ -56,11 +60,11 @@ docker compose up -d --build           # everything
 docker compose up -d --build backend   # rebuild one service after code changes
 ```
 
-**Lint and format:** none is configured yet (no Ruff, Black, ESLint or Prettier). Don't add one unless the user asks. `.claude/hooks/post-edit-format.py` shows where to wire one in.
+**Formatting:** Python uses Ruff's formatter and the web app uses Prettier, both at 100 columns with double quotes. Run the matching format command on files you change. No linter is configured yet: don't add one unless the user asks.
 
 ## Coding conventions
 
-- **Python:** type hints everywhere, Pydantic models for data that crosses stages, and new data sources as `BaseFetcher` subclasses. Match the surrounding code's style, since there is no formatter.
+- **Python:** type hints everywhere, Pydantic models for data that crosses stages, and new data sources as `BaseFetcher` subclasses. Format with Ruff.
 - **TypeScript:** keep the strict compiler settings in `tsconfig.base.json` (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`), and use `import type` for type-only imports. Read configuration only in `backend/src/config.ts`.
 - **Embedding model parity:** the backend's ONNX `all-MiniLM-L6-v2` must produce the same vectors as the worker's sentence-transformers model. Never change one model without the other.
 - **Configuration:** every new environment variable goes into the matching `.env.example`, with a comment, and into the setup guide in `docs/setup_guides/`.
@@ -69,7 +73,7 @@ docker compose up -d --build backend   # rebuild one service after code changes
 
 ## Testing requirements
 
-- Before you finish a change, run `uv run pytest` for any Python change and `npm run typecheck` for any web app change. Report failures with their output.
+- Before you finish a change, run `uv run pytest` and `uv run ruff format --check .` for any Python change, and `npm run typecheck` and `npm run format:check` for any web app change. Report failures with their output.
 - Add or update pytest tests for new or changed worker logic. Tests must run offline, without Chroma: mock HTTP and network calls.
 - The web app has no test runner yet, so type-checking is the bar there. Don't add a test framework unless asked.
 

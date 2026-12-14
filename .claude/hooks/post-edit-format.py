@@ -24,7 +24,10 @@ import os
 import subprocess
 import sys
 
-FORMATTERS: dict[tuple[str, ...], tuple[str, list[str]]] = {}
+FORMATTERS = {
+    (".py",): ("core/ingestion_worker", ["uv", "run", "ruff", "format"]),
+    (".ts", ".tsx", ".css", ".json", ".html"): ("core/web_app", ["npx", "--no-install", "prettier", "--write"]),
+}
 
 
 def main() -> None:

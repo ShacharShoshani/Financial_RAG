@@ -17,7 +17,17 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"  # Ruff has no py315 target yet; py314 is the closest
+extend-exclude = [".data"]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
 
 [tool.pytest.ini_options]
 # Silence deprecation warnings raised inside third-party dependencies only;

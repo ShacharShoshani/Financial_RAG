@@ -55,7 +55,7 @@ EMBEDDING_BATCH_SIZE = 64
 CHUNK_OVERLAP_SUBWORDS = 32
 
 USER_QUESTION = "Describe Apple's financial data in plain english"
-RETRIEVAL_TOP_K = 10
+RETRIEVAL_TOP_K = 40
 
 # How far back to ingest, by filing date. Override with DATA_LOOKBACK_DAYS.
 # 30 days keeps Chroma's in-memory index within a laptop's Docker memory limit.

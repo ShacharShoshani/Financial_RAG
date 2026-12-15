@@ -43,7 +43,7 @@ cp backend/.env.example backend/.env
 | `RATE_LIMIT_MAX` | no | `100` | Requests allowed per client IP per 15 minutes on `/api` routes |
 | `CHROMA_HOST` / `CHROMA_PORT` | no | `localhost` / `8000` | Chroma server address |
 | `CHROMA_COLLECTION` | no | `financial_chunks` | Collection the ingestion worker writes to |
-| `RETRIEVAL_TOP_K` | no | `10` | Number of chunks retrieved and passed to Gemini |
+| `RETRIEVAL_TOP_K` | no | `40` | Number of chunks retrieved and passed to Gemini |
 
 ### 3. Run the API
 

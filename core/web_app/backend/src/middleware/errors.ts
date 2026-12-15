@@ -1,13 +1,24 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
+export interface HttpErrorOptions {
+  /** The underlying error, logged on the server but never sent to the client. */
+  cause?: unknown;
+  /** Sent as a Retry-After header, telling the client how long to wait before retrying. */
+  retryAfterSeconds?: number;
+}
+
 /** An error whose message is safe to show the client, with the HTTP status to send. */
 export class HttpError extends Error {
+  readonly retryAfterSeconds: number | undefined;
+
   constructor(
     readonly status: number,
     message: string,
+    options: HttpErrorOptions = {},
   ) {
-    super(message);
+    super(message, { cause: options.cause });
     this.name = "HttpError";
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 
@@ -17,6 +28,11 @@ export const notFoundHandler: RequestHandler = (req, res) => {
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
+    // Server-side failures, such as an upstream service being down, need the cause in the log.
+    if (err.status >= 500) console.error(err);
+    if (err.retryAfterSeconds !== undefined) {
+      res.set("Retry-After", String(err.retryAfterSeconds));
+    }
     res.status(err.status).json({ error: err.message });
     return;
   }

@@ -56,7 +56,7 @@ export function loadConfig(): Config {
       port: positiveInt("CHROMA_PORT", 8000),
       collection: optional("CHROMA_COLLECTION", "financial_chunks"),
     },
-    retrievalTopK: positiveInt("RETRIEVAL_TOP_K", 10),
+    retrievalTopK: positiveInt("RETRIEVAL_TOP_K", 40),
     gemini: {
       apiKey: required("GEMINI_API_KEY"),
       modelName: required("GEMINI_MODEL_NAME"),

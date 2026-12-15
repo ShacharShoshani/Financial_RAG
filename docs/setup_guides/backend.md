@@ -121,6 +121,18 @@ The response holds the answer, the model that wrote it, and the excerpts it coul
 
 A missing, empty or over-2,000-character `prompt` returns `400` with an `{"error": "..."}` body. Every error response uses that shape.
 
+Errors from the services behind the API map to these statuses. The server log keeps the underlying error; the client sees only the message.
+
+| Status | When |
+|--------|------|
+| `400` | The `prompt` is missing, empty, too long, or the body isn't valid JSON |
+| `429` | This client went over `RATE_LIMIT_MAX` requests in 15 minutes |
+| `502` | Gemini rejected the request (bad API key or unknown model name), failed, returned no answer (for example, blocked by safety filters), or couldn't be reached. The Chroma query also returns `502` when it fails |
+| `503` | Gemini's quota is used up (for example, the free tier's daily limit), with a `Retry-After` header. Also returned when Chroma is down or the collection doesn't exist yet |
+| `504` | Gemini didn't answer within 30 seconds on its last attempt |
+
+Gemini calls that fail with `408`, `429` or `5xx` are retried up to 2 more times with exponential backoff before the error is returned.
+
 ### `GET /health`
 
 Returns `{"status": "ok"}` once the server is listening.

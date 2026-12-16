@@ -26,7 +26,7 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 ## 2. Try a stronger model on the free tier
 
-**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 3, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
+**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 4, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
 - [ ] Before testing, raise `ATTEMPT_TIMEOUT_MS` in `core/web_app/backend/src/services/llm.ts` (currently 30 s), because stronger models think longer before answering.
 - [ ] Set `GEMINI_MODEL_NAME=gemini-4-hydrogen` and recreate the backend container.
@@ -36,7 +36,30 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** you've decided, from side-by-side answers, which model is the default.
 
-## 3. Ingest narrative text from filings
+## 3. Move storage to Chroma Cloud
+
+**Why:** Local Chroma holds the whole HNSW index in RAM: about 4 GB at rest with the 100-day collection, and nearly double that while ingesting. Narrative text (item 4) adds an estimated 500,000 chunks, bringing that to about 5 GB at rest and 10–12 GB at peak. Chroma Cloud takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
+
+Published limits and estimates to plan with:
+
+- **Limits:** at most 300 records per write and 5,000,000 per collection. About 1.73 million facts plus about 500,000 narrative chunks fits.
+- **Cost (usage-based Starter plan):** $2.50 per GiB written, so about $15 per full ingestion run (about 6 GiB). Storage is $0.33 per GiB a month, about $2–4. Queries cost a fraction of a cent each. The $250/month Team plan isn't needed.
+- **Upload:** about 2.7 KB per record if the client sends vectors as base64 (chromadb-client 1.5.9 does when the server supports it), so about 5 GB for the facts. That's up to about 15 GB if vectors go as JSON instead.
+
+Steps:
+
+- [ ] Create a Chroma Cloud database and API key. Check the current pricing and quotas pages first, since the numbers above may have changed.
+- [ ] Worker: in `core/ingestion_worker/stores/chroma.py`, connect with Chroma's cloud client instead of `chromadb.HttpClient` when an API key is set, so local Chroma still works without one.
+- [ ] Worker: cap upsert batches at 300 records. Check what `get_max_batch_size()` returns on Chroma Cloud before relying on it.
+- [ ] Backend: in `core/web_app/backend/src/services/vectorStore.ts`, connect with the cloud client the same way.
+- [ ] Add the new variables (API key, tenant, database) to both `.env.example` files, both `config` readers and both setup guides. Keep the API key in `.env` only.
+- [ ] Make ingestion resumable: record which companies are stored and skip them on a re-run. Every full re-run is billed again, and Colab sessions can disconnect.
+- [ ] Test with a short lookback first (`DATA_LOOKBACK_DAYS=7`), so a mistake costs cents. Check the write speed, the upload size and the bill, then run the full 100 days, ideally overnight.
+- [ ] Re-run the NVIDIA test question against the cloud collection, and note the added latency per question.
+
+**Done when:** the backend answers the NVIDIA test question from Chroma Cloud with all five metrics, and a full 100-day ingestion has completed into it with a known cost.
+
+## 4. Ingest narrative text from filings
 
 **Why:** The collection holds only numbers, so the assistant can answer "what was revenue" but never "why did revenue grow", "what risks does the company report" or "what did it announce this week". This step adds new kinds of questions rather than fixing current failures, and it's the most work.
 

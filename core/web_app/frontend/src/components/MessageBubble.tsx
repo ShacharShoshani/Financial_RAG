@@ -1,22 +1,22 @@
+import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, Source } from "../messaging";
+import { AnswerText } from "./AnswerText";
 import { CompanyChips } from "./CompanyChips";
+import { safeHref } from "./links";
 
-/** Only link to http(s) URLs, so stored data can't inject a javascript: link. */
-function safeHref(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
-
-function SourceItem({ source }: { source: Source }) {
+function SourceItem({
+  source,
+  id,
+  highlighted,
+}: {
+  source: Source;
+  id: string;
+  highlighted: boolean;
+}) {
   const href = safeHref(source.sourceUrl);
   const label = [source.ticker, source.title].filter(Boolean).join(" · ") || "Untitled excerpt";
   return (
-    <li className="source">
+    <li id={id} className={`source${highlighted ? " source--highlighted" : ""}`}>
       <div className="source__head">
         <span className="source__rank">[{source.rank}]</span>
         {href ? (
@@ -41,7 +41,31 @@ interface MessageBubbleProps {
   onRefine: (messageId: string, tickers: string[]) => void;
 }
 
+// How long a source stays highlighted after its citation is clicked.
+const HIGHLIGHT_MS = 1600;
+
 export function MessageBubble({ message, busy, refining, onRefine }: MessageBubbleProps) {
+  const sourcesRef = useRef<HTMLDetailsElement>(null);
+  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const sourceId = (rank: number) => `${message.id}-source-${rank}`;
+
+  useEffect(() => {
+    if (highlighted === null) return;
+    const timer = setTimeout(() => setHighlighted(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
+
+  // Open the sources list, bring the cited source into view and flash it.
+  function showSource(rank: number) {
+    if (sourcesRef.current) sourcesRef.current.open = true;
+    setHighlighted(rank);
+    requestAnimationFrame(() =>
+      document
+        .getElementById(sourceId(rank))
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+    );
+  }
+
   const time = new Date(message.createdAt).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
@@ -65,16 +89,31 @@ export function MessageBubble({ message, busy, refining, onRefine }: MessageBubb
           onChange={(tickers) => onRefine(message.id, tickers)}
         />
       )}
-      <p className="bubble__content">{refining ? "Searching again…" : message.content}</p>
+      {refining ? (
+        <p className="bubble__content">Searching again…</p>
+      ) : message.role === "assistant" && !message.isError ? (
+        <AnswerText
+          text={message.content}
+          sourceCount={message.sources?.length ?? 0}
+          onCite={showSource}
+        />
+      ) : (
+        <p className="bubble__content">{message.content}</p>
+      )}
 
       {message.sources && message.sources.length > 0 && (
-        <details className="sources">
+        <details className="sources" ref={sourcesRef}>
           <summary>
             {message.sources.length} source{message.sources.length === 1 ? "" : "s"}
           </summary>
           <ol>
             {message.sources.map((source) => (
-              <SourceItem key={source.rank} source={source} />
+              <SourceItem
+                key={source.rank}
+                source={source}
+                id={sourceId(source.rank)}
+                highlighted={source.rank === highlighted}
+              />
             ))}
           </ol>
         </details>

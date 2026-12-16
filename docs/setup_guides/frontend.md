@@ -2,7 +2,7 @@
 
 This guide covers running the chat UI in [`core/web_app/frontend/`](../../core/web_app/frontend/). The frontend is a React 19 + TypeScript app built with Vite, in the `@financial-rag/frontend` package of the npm workspace at [`core/web_app/`](../../core/web_app/).
 
-The page is a single chat. Each prompt goes to the backend's `POST /api/ask`. The answer appears with its model name and a collapsible list of the SEC excerpts it cites. Above each answer, chips such as "Apple Inc. (AAPL) ✕" show the companies the search was limited to, or "all companies". Removing a chip, or adding a company by ticker or name, asks the question again with that list and replaces the answer. A company with no stored facts shows as a dashed chip marked "no data". The conversation is saved in the browser's `localStorage`, so it survives a reload. **Clear chat** deletes it.
+The page is a single chat. Each prompt goes to the backend's `POST /api/ask`. The answer appears with its model name and a collapsible list of the SEC excerpts it cites. Answers are rendered from the Markdown Gemini writes (bold text, lists and tables) with `react-markdown`, without raw HTML or images. Each `[n]` citation shows as a small numbered badge: clicking it opens the sources list and highlights excerpt `n`. Above each answer, chips such as "Apple Inc. (AAPL) ✕" show the companies the search was limited to, or "all companies". Removing a chip, or adding a company by ticker or name, asks the question again with that list and replaces the answer. A company with no stored facts shows as a dashed chip marked "no data". The conversation is saved in the browser's `localStorage`, so it survives a reload. **Clear chat** deletes it.
 
 ## How it's organised
 

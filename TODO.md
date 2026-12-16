@@ -13,23 +13,9 @@ The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Re-tune `RETRIEVAL_TOP_K` after re-ingesting
+## 1. Split multi-part questions into one search per metric
 
-**Why:** A longer window stores more periods per company, so more facts compete for the same K slots. On the 30-day data, K≈70 would have caught the missing R&D facts. Facts from other companies appeared from rank 98, so going past about 100 adds noise rather than coverage. Since the company filter, the NVIDIA question searches only NVIDIA's facts, so other companies no longer compete: re-measure with the filter on, and watch for NVIDIA facts from other periods instead.
-
-- [ ] Re-run the ranking check for the NVIDIA multi-metric question. Note the ranks of the quarterly R&D facts and the first rank that belongs to another company.
-- [ ] Set `RETRIEVAL_TOP_K` in `core/web_app/backend/.env` to just above the rank of the last needed fact, probably 60–70, and keep it below the first other-company rank.
-- [ ] Recreate the backend container: `docker compose up -d --force-recreate backend`.
-
-**Test question:**
-
-> How did NVIDIA's profitability change in its most recent quarter compared to the same quarter a year earlier? Compare revenue, gross profit, operating income, R&D expense and diluted EPS, and say whether its margins improved.
-
-**Done when:** the answer covers all five metrics, each with a correct citation.
-
-## 2. Split multi-part questions into one search per metric
-
-**Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down.
+**Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down from 70, the value that catches the R&D facts with one search.
 
 - [ ] In `core/web_app/backend/src/services/rag.ts`, ask Gemini to break the question into short searches (company + metric + period), as structured JSON output.
 - [ ] Embed and search each one with a small K (about 10), merge the results, remove duplicate IDs, and cap the total.
@@ -38,7 +24,7 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** the NVIDIA test question gets all five metrics with K=10 per search.
 
-## 3. Try a stronger model on the free tier
+## 2. Try a stronger model on the free tier
 
 **Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 4, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
@@ -49,6 +35,29 @@ When the facts reached it, the model answered correctly: every number, citation 
 - [ ] Free-tier requests may be used by Google to improve its products. That's fine for public SEC data, but don't send anything private.
 
 **Done when:** you've decided, from side-by-side answers, which model is the default.
+
+## 3. Move storage to Chroma Cloud
+
+**Why:** Local Chroma holds the whole HNSW index in RAM: about 4 GB at rest with the 100-day collection, and nearly double that while ingesting. Narrative text (item 4) adds an estimated 500,000 chunks, bringing that to about 5 GB at rest and 10–12 GB at peak. Chroma Cloud takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
+
+Published limits and estimates to plan with:
+
+- **Limits:** at most 300 records per write and 5,000,000 per collection. About 1.73 million facts plus about 500,000 narrative chunks fits.
+- **Cost (usage-based Starter plan):** $2.50 per GiB written, so about $15 per full ingestion run (about 6 GiB). Storage is $0.33 per GiB a month, about $2–4. Queries cost a fraction of a cent each. The $250/month Team plan isn't needed.
+- **Upload:** about 2.7 KB per record if the client sends vectors as base64 (chromadb-client 1.5.9 does when the server supports it), so about 5 GB for the facts. That's up to about 15 GB if vectors go as JSON instead.
+
+Steps:
+
+- [ ] Create a Chroma Cloud database and API key. Check the current pricing and quotas pages first, since the numbers above may have changed.
+- [ ] Worker: in `core/ingestion_worker/stores/chroma.py`, connect with Chroma's cloud client instead of `chromadb.HttpClient` when an API key is set, so local Chroma still works without one.
+- [ ] Worker: cap upsert batches at 300 records. Check what `get_max_batch_size()` returns on Chroma Cloud before relying on it.
+- [ ] Backend: in `core/web_app/backend/src/services/vectorStore.ts`, connect with the cloud client the same way.
+- [ ] Add the new variables (API key, tenant, database) to both `.env.example` files, both `config` readers and both setup guides. Keep the API key in `.env` only.
+- [ ] Make ingestion resumable: record which companies are stored and skip them on a re-run. Every full re-run is billed again, and Colab sessions can disconnect.
+- [ ] Test with a short lookback first (`DATA_LOOKBACK_DAYS=7`), so a mistake costs cents. Check the write speed, the upload size and the bill, then run the full 100 days, ideally overnight.
+- [ ] Re-run the NVIDIA test question against the cloud collection, and note the added latency per question.
+
+**Done when:** the backend answers the NVIDIA test question from Chroma Cloud with all five metrics, and a full 100-day ingestion has completed into it with a known cost.
 
 ## 4. Ingest narrative text from filings
 

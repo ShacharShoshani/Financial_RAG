@@ -7,17 +7,36 @@ Two failure modes showed up in testing:
 - **Missing data.** "What was Apple's revenue?" got "the excerpts do not contain this information". Apple isn't in the collection, because its last filing is older than the 30-day lookback window. The closest match retrieved was AppSoft Technologies (ASFT).
 - **Missed retrieval.** A question asking for five NVIDIA metrics got four of them. The two quarterly R&D facts ranked 65th and 67th, outside the 40 excerpts sent to Gemini.
 
+The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing deadline, so every company that files on schedule has its latest report stored. A run stores 5,121 of 6,971 companies and 1.73 million facts, about 5.8× the 30-day collection, including Apple's 461 facts from its 10-K filed 2026-11-03. It takes about 2 h 07 m, and Chroma uses about 4 GB of RAM and 8.2 GB of disk. With that collection, a third failure mode appeared:
+
+- **Crowded-out company.** "Describe Apple's financial data in plain english" got "the excerpts do not contain any information regarding Apple". Apple's 461 facts are in the collection, but the question's vector matched "Information Technology and Data Processing" facts from banks, so all 40 excerpts came from other companies. The company name carries little weight among 1.7 million facts.
+
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Extend the lookback window to 90 days
+## 1. Filter retrieval by the companies a question names
 
-**Why:** Every company files a 10-Q or 10-K each quarter, so a 90-day window should include every active company's latest report. That fixes most "no data" answers. Filings also repeat the year-earlier figures, so comparisons with the same quarter last year keep working.
+**Why:** With 1.7 million facts, similarity search alone lets other companies crowd out the one the user asked about (see "Crowded-out company" above). Restricting the Chroma query to the named company's `ticker_symbol` guarantees its facts are the ones ranked, and also stops wrong-company matches like AppSoft (ASFT) for Apple.
 
-- [ ] Time a run with `DATA_LOOKBACK_DAYS=90` in `core/ingestion_worker/.env`. The worker prints chunks per second, so you can check that it stays practical on a local machine. Expect about 3× the 30-day run.
-- [ ] Re-run the Apple question in the frontend. It should cite Apple's facts.
-- [ ] If 90 days goes well, consider updating `DEFAULT_LOOKBACK_DAYS` in `main.py`, `.env.example` and `docs/setup_guides/ingestion_worker.md`.
+**Approach (hybrid):** detect the companies automatically, and show them in the chat UI as removable chips, such as "Searching: Apple Inc. (AAPL) ✕", so the user can fix a wrong match or add a company.
 
-**Done when:** a question about any large company that is currently filing gets an answer from its own facts.
+- [ ] **Company list.** Have the backend download SEC's `company_tickers.json` (`https://www.sec.gov/files/company_tickers.json`, under 1 MB) on startup and keep the ticker, name and CIK of every company in memory. This keeps the backend independent of the worker. Details:
+  - SEC requires a `User-Agent` with an app name and contact email. Add the backend's own `SEC_CONTACT_EMAIL` (and `APP_NAME`) in `config.ts`, `core/web_app/backend/.env.example` and the backend setup guide.
+  - If the download fails, retry with backoff in the background. Don't block startup: until the list loads, answer questions unfiltered.
+  - The list includes companies that weren't ingested. When a detected company has no facts in Chroma, say so in the answer instead of returning an empty or unrelated one.
+- [ ] **Detection.** In a new backend service, match the question against tickers and company names. Normalise SEC's formal names ("MICROSOFT CORP", "US BANCORP \DE\") by dropping suffixes such as Inc., Corp. and Co. Watch out for:
+  - names that are everyday words (Apple, Target, Visa)
+  - tickers that are common words (`A`, `IT`, `ON`, `ALL`): match these only in upper case or with a `$` prefix
+  - several companies in one question ("Compare Apple and Microsoft")
+- [ ] **Fallback detection, if needed.** If plain matching proves unreliable, ask Gemini to extract the companies instead. That costs one more request per question against the free tier's daily limit, so try matching first.
+- [ ] **Filtered search.** In `services/vectorStore.ts`, accept a list of tickers and pass `where: { ticker_symbol: { $in: tickers } }` to the Chroma query. With no tickers, search unfiltered as today.
+- [ ] **API.** Return the detected companies with each answer, and accept an optional list of tickers in the request that overrides detection.
+- [ ] **Frontend.** Show the companies as chips above the answer; removing or adding one re-asks the question with that list. Keep the backend calls in `messaging/`.
+- [ ] **Worker.** Apply the same filter to the worker's sample retrieval in `main.py`, so its check question about Apple retrieves Apple's facts.
+- [ ] Update the README and the setup guides with the new behaviour and any new environment variable.
+
+**Test questions:** "Describe Apple's financial data in plain english", "What was AAPL's revenue?", "Compare Apple and Microsoft's operating income", and a question that names no company.
+
+**Done when:** the first three answers cite only the named companies' facts, the chips show the right companies, and the last question still gets an unfiltered answer.
 
 ## 2. Re-tune `RETRIEVAL_TOP_K` after re-ingesting
 
@@ -108,7 +127,7 @@ Supporting a new form then means adding an item-map entry, not a new class. A ne
 
 ## Smaller follow-ups
 
-- [ ] **Filter retrieval by ticker.** When the question names a company, restrict the Chroma query to that `ticker_symbol`. This stops wrong-company matches like AppSoft for Apple.
+- [ ] **Speed up Chroma writes.** Storing took 64% of the 100-day run: 353 chunks/s, against 1,029 chunks/s for embedding. Try larger upsert batches, and measure the change with the worker's throughput summary.
 - [ ] **Add a distance cut-off.** Drop excerpts farther than a threshold instead of always sending K. In testing, useful NVIDIA facts were at 0.23–0.49 and the off-target Apple matches at 0.44–0.49, so calibrate it on more questions first.
 - [ ] **Log token usage.** Record Gemini's `usageMetadata` (input, output and thinking tokens) for each request, to see the real size of each question instead of estimating it.
 - [ ] **Shorten the citation header.** The `[n] (TICKER, title)` line repeats most of the fact sentence. `[n]` alone would cut about a third of the prompt.

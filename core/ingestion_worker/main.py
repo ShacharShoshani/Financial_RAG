@@ -58,8 +58,9 @@ USER_QUESTION = "Describe Apple's financial data in plain english"
 RETRIEVAL_TOP_K = 40
 
 # How far back to ingest, by filing date. Override with DATA_LOOKBACK_DAYS.
-# 30 days keeps Chroma's in-memory index within a laptop's Docker memory limit.
-DEFAULT_LOOKBACK_DAYS = 30
+# 100 days covers a full quarter plus the 10-Q/10-K filing deadline, so every
+# company that files on schedule has its latest report in the window.
+DEFAULT_LOOKBACK_DAYS = 100
 
 # The Chroma server's data directory (mounted by docker-compose.yml), measured to
 # report storage use. Override with CHROMA_DATA_DIR when Chroma runs elsewhere.
@@ -89,7 +90,7 @@ def preview(text: str, limit: int = PREVIEW_CHARS) -> str:
 
 
 def lookback_days_from_env() -> int:
-    """Read DATA_LOOKBACK_DAYS, defaulting to 30 days. Exits if it isn't a positive integer."""
+    """Read DATA_LOOKBACK_DAYS, defaulting to 100 days. Exits if it isn't a positive integer."""
     raw = os.getenv("DATA_LOOKBACK_DAYS", str(DEFAULT_LOOKBACK_DAYS))
     try:
         days = int(raw)

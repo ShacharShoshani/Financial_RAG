@@ -43,7 +43,7 @@ cp backend/.env.example backend/.env
 | `RATE_LIMIT_MAX` | no | `100` | Requests allowed per client IP per 15 minutes on `/api` routes |
 | `CHROMA_HOST` / `CHROMA_PORT` | no | `localhost` / `8000` | Chroma server address |
 | `CHROMA_COLLECTION` | no | `financial_chunks` | Collection the ingestion worker writes to |
-| `RETRIEVAL_TOP_K` | no | `40` | Number of chunks retrieved and passed to Gemini. When a question names several companies, they share it equally |
+| `RETRIEVAL_TOP_K` | no | `70` | Number of chunks retrieved and passed to Gemini. When a question names several companies, they share it equally. On the 100-day collection, a question about five metrics for two quarters needed rank 67 to get them all, so lower values can drop facts |
 | `SEC_CONTACT_EMAIL` | no | none | Contact email for the `User-Agent` header SEC requires when the backend downloads its company list. Without it, [company detection](#company-detection) is off and every question searches all companies |
 | `APP_NAME` | no | `FinancialRAGBackend/1.0` | App name for the same `User-Agent` header |
 | `COMPANY_LLM_FALLBACK` | no | `true` | When matching finds no company in a question, ask Gemini for the tickers it names. Costs one extra Gemini request for each such question. `true` or `false` |

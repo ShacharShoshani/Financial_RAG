@@ -13,23 +13,9 @@ The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Re-tune `RETRIEVAL_TOP_K` after re-ingesting
+## 1. Split multi-part questions into one search per metric
 
-**Why:** A longer window stores more periods per company, so more facts compete for the same K slots. On the 30-day data, K≈70 would have caught the missing R&D facts. Facts from other companies appeared from rank 98, so going past about 100 adds noise rather than coverage. Since the company filter, the NVIDIA question searches only NVIDIA's facts, so other companies no longer compete: re-measure with the filter on, and watch for NVIDIA facts from other periods instead.
-
-- [ ] Re-run the ranking check for the NVIDIA multi-metric question. Note the ranks of the quarterly R&D facts and the first rank that belongs to another company.
-- [ ] Set `RETRIEVAL_TOP_K` in `core/web_app/backend/.env` to just above the rank of the last needed fact, probably 60–70, and keep it below the first other-company rank.
-- [ ] Recreate the backend container: `docker compose up -d --force-recreate backend`.
-
-**Test question:**
-
-> How did NVIDIA's profitability change in its most recent quarter compared to the same quarter a year earlier? Compare revenue, gross profit, operating income, R&D expense and diluted EPS, and say whether its margins improved.
-
-**Done when:** the answer covers all five metrics, each with a correct citation.
-
-## 2. Split multi-part questions into one search per metric
-
-**Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down.
+**Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down from 70, the value that catches the R&D facts with one search.
 
 - [ ] In `core/web_app/backend/src/services/rag.ts`, ask Gemini to break the question into short searches (company + metric + period), as structured JSON output.
 - [ ] Embed and search each one with a small K (about 10), merge the results, remove duplicate IDs, and cap the total.
@@ -38,9 +24,9 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** the NVIDIA test question gets all five metrics with K=10 per search.
 
-## 3. Try a stronger model on the free tier
+## 2. Try a stronger model on the free tier
 
-**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 4, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
+**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 3, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
 - [ ] Before testing, raise `ATTEMPT_TIMEOUT_MS` in `core/web_app/backend/src/services/llm.ts` (currently 30 s), because stronger models think longer before answering.
 - [ ] Set `GEMINI_MODEL_NAME=gemini-4-hydrogen` and recreate the backend container.
@@ -50,7 +36,7 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** you've decided, from side-by-side answers, which model is the default.
 
-## 4. Ingest narrative text from filings
+## 3. Ingest narrative text from filings
 
 **Why:** The collection holds only numbers, so the assistant can answer "what was revenue" but never "why did revenue grow", "what risks does the company report" or "what did it announce this week". This step adds new kinds of questions rather than fixing current failures, and it's the most work.
 

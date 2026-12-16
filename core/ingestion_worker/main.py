@@ -58,7 +58,7 @@ USER_QUESTION = "Describe Apple's financial data in plain english"
 # The tickers USER_QUESTION names, so retrieval searches only those companies'
 # facts and others can't crowd them out. Empty searches every company.
 USER_QUESTION_TICKERS = ["AAPL"]
-RETRIEVAL_TOP_K = 40
+RETRIEVAL_TOP_K = 70
 
 # How far back to ingest, by filing date. Override with DATA_LOOKBACK_DAYS.
 # 100 days covers a full quarter plus the 10-Q/10-K filing deadline, so every

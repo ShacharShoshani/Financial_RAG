@@ -8,6 +8,7 @@ this file, not main.py.
 
 import hashlib
 import os
+from collections.abc import Sequence
 
 import chromadb
 from chromadb.api import ClientAPI
@@ -82,17 +83,20 @@ def fetch_stored_chunk(context: EmbeddingContext) -> StoredChunk | None:
 
 
 def query_similar_chunks(
-    query_embedding: list[float], top_k: int = 5
+    query_embedding: list[float], top_k: int = 5, tickers: Sequence[str] = ()
 ) -> list[tuple[StoredChunk, float]]:
     """Return the top_k stored chunks nearest to the query embedding.
 
-    Each result is paired with its cosine distance (lower is more similar),
-    ordered from most to least similar.
+    With tickers, only those companies' chunks are searched, so other companies'
+    facts can't crowd them out; with none, the whole collection is. Each result
+    is paired with its cosine distance (lower is more similar), ordered from
+    most to least similar.
     """
     collection = _get_collection(_connect())
     result = collection.query(
         query_embeddings=[query_embedding],
         n_results=top_k,
+        where={"ticker_symbol": {"$in": list(tickers)}} if tickers else None,
         include=["documents", "metadatas", "embeddings", "distances"],
     )
 

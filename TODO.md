@@ -19,20 +19,20 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Approach (hybrid):** detect the companies automatically, and show them in the chat UI as removable chips, such as "Searching: Apple Inc. (AAPL) ✕", so the user can fix a wrong match or add a company.
 
-- [ ] **Company list.** Have the backend download SEC's `company_tickers.json` (`https://www.sec.gov/files/company_tickers.json`, under 1 MB) on startup and keep the ticker, name and CIK of every company in memory. This keeps the backend independent of the worker. Details:
+- [x] **Company list.** Have the backend download SEC's `company_tickers.json` (`https://www.sec.gov/files/company_tickers.json`, under 1 MB) on startup and keep the ticker, name and CIK of every company in memory. This keeps the backend independent of the worker. Details:
   - SEC requires a `User-Agent` with an app name and contact email. Add the backend's own `SEC_CONTACT_EMAIL` (and `APP_NAME`) in `config.ts`, `core/web_app/backend/.env.example` and the backend setup guide.
   - If the download fails, retry with backoff in the background. Don't block startup: until the list loads, answer questions unfiltered.
   - The list includes companies that weren't ingested. When a detected company has no facts in Chroma, say so in the answer instead of returning an empty or unrelated one.
-- [ ] **Detection.** In a new backend service, match the question against tickers and company names. Normalise SEC's formal names ("MICROSOFT CORP", "US BANCORP \DE\") by dropping suffixes such as Inc., Corp. and Co. Watch out for:
+- [x] **Detection.** In a new backend service, match the question against tickers and company names. Normalise SEC's formal names ("MICROSOFT CORP", "US BANCORP \DE\") by dropping suffixes such as Inc., Corp. and Co. Watch out for:
   - names that are everyday words (Apple, Target, Visa)
   - tickers that are common words (`A`, `IT`, `ON`, `ALL`): match these only in upper case or with a `$` prefix
   - several companies in one question ("Compare Apple and Microsoft")
-- [ ] **Fallback detection, if needed.** If plain matching proves unreliable, ask Gemini to extract the companies instead. That costs one more request per question against the free tier's daily limit, so try matching first.
-- [ ] **Filtered search.** In `services/vectorStore.ts`, accept a list of tickers and pass `where: { ticker_symbol: { $in: tickers } }` to the Chroma query. With no tickers, search unfiltered as today.
-- [ ] **API.** Return the detected companies with each answer, and accept an optional list of tickers in the request that overrides detection.
-- [ ] **Frontend.** Show the companies as chips above the answer; removing or adding one re-asks the question with that list. Keep the backend calls in `messaging/`.
-- [ ] **Worker.** Apply the same filter to the worker's sample retrieval in `main.py`, so its check question about Apple retrieves Apple's facts.
-- [ ] Update the README and the setup guides with the new behaviour and any new environment variable.
+- [ ] **Fallback detection, if needed.** If plain matching proves unreliable, ask Gemini to extract the companies instead. That costs one more request per question against the free tier's daily limit, so try matching first. Plain matching handles tickers and full names. It misses partial names ("Ford" for Ford Motor, "Goldman" for Goldman Sachs), because matching first words caused false positives ("Free Cash Flow" found Free Flow USA). A miss falls back to an unfiltered search, and the user can add the company as a chip.
+- [x] **Filtered search.** In `services/vectorStore.ts`, accept a list of tickers and pass `where: { ticker_symbol: { $in: tickers } }` to the Chroma query. With no tickers, search unfiltered as today.
+- [x] **API.** Return the detected companies with each answer, and accept an optional list of tickers in the request that overrides detection.
+- [x] **Frontend.** Show the companies as chips above the answer; removing or adding one re-asks the question with that list. Keep the backend calls in `messaging/`.
+- [x] **Worker.** Apply the same filter to the worker's sample retrieval in `main.py`, so its check question about Apple retrieves Apple's facts.
+- [x] Update the README and the setup guides with the new behaviour and any new environment variable.
 
 **Test questions:** "Describe Apple's financial data in plain english", "What was AAPL's revenue?", "Compare Apple and Microsoft's operating income", and a question that names no company.
 

@@ -8,11 +8,22 @@ export interface Source {
   sourceUrl: string | null;
 }
 
+/** A company the search was limited to. Mirrors the backend's `SearchedCompany`. */
+export interface SearchedCompany {
+  /** The ticker the company's facts are stored under. */
+  ticker: string;
+  name: string;
+  /** False when the collection holds no facts for the company. */
+  hasFacts: boolean;
+}
+
 /** Body of a successful `POST /api/ask` response. Mirrors the backend's `Answer`. */
 export interface AskResponse {
   answer: string;
   model: string;
   sources: Source[];
+  /** The companies the search was limited to; empty when it searched every company. */
+  companies: SearchedCompany[];
 }
 
 export type MessageRole = "user" | "assistant";
@@ -28,4 +39,8 @@ export interface ChatMessage {
   /** The model that wrote an assistant answer. */
   model?: string;
   sources?: Source[];
+  /** On an assistant message: the question it answers, so it can be re-asked with other companies. */
+  question?: string;
+  /** On an assistant message: the companies its search was limited to. */
+  companies?: SearchedCompany[];
 }

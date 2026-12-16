@@ -1,9 +1,16 @@
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { CompanyDirectory } from "./services/companyDirectory.js";
 import { warmUpEmbedder } from "./services/embedder.js";
 
 const config = loadConfig();
-const app = createApp(config);
+
+// Download SEC's company list in the background: until it loads, questions are
+// answered without a company filter, so startup doesn't wait on SEC.
+const companies = new CompanyDirectory(config.sec);
+companies.startLoading();
+
+const app = createApp(config, companies);
 
 // Load the embedding model before accepting traffic, so the first request
 // doesn't wait on a model download.

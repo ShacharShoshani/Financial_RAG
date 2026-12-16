@@ -153,10 +153,10 @@ The Chroma server must be running (see [Start the Chroma server](#4-start-the-ch
    - **Time**: total ingestion time, split by step (downloading and extracting the dataset, loading models, fetching and parsing, tokenizing and chunking, embedding, storing, measuring disk). The step with the largest share limits speed. Embedding speeds up most with a GPU. Storing depends on the Chroma server's CPU and disk, and fetching on disk reads.
    - **Throughput**: chunks per second overall and for embedding and storing alone. Divide the number of chunks you plan to store by these rates to estimate the run time on this machine.
    - **Machine**: OS, CPU architecture and cores, the embedding device (`cpu`, `mps` or `cuda`) and the worker's peak memory against the machine's total. Peak memory covers only the worker process, not the Chroma container (see `docker stats chroma`).
-5. **Retrieve**: embeds `USER_QUESTION` with the same model and fetches the `RETRIEVAL_TOP_K` (40) nearest chunks, with their cosine distances.
-6. **Generate answer**: sends the retrieved chunks to Gemini as numbered excerpts and asks for an answer based only on them, with citations like `[1]`. Rate-limit and server errors (429, 5xx) are retried up to 5 times with exponential backoff. If generation still fails, the worker prints a warning and exits normally, keeping the output of the earlier stages.
+5. **Retrieve**: embeds `USER_QUESTION` with the same model and fetches the `RETRIEVAL_TOP_K` (40) nearest chunks of the companies in `USER_QUESTION_TICKERS` (Apple's `AAPL`), with their cosine distances. Without that filter, other companies' facts crowd Apple's out of the results.
+6. **Generate answer**: if no chunks were retrieved, for example because Apple wasn't ingested, prints a warning and skips this stage. Otherwise it sends the retrieved chunks to Gemini as numbered excerpts and asks for an answer based only on them, with citations like `[1]`. Rate-limit and server errors (429, 5xx) are retried up to 5 times with exponential backoff. If generation still fails, the worker prints a warning and exits normally, keeping the output of the earlier stages.
 
-To ask a different question, change `USER_QUESTION` in `main.py`.
+To ask a different question, change `USER_QUESTION` in `main.py`, and set `USER_QUESTION_TICKERS` to the tickers it names, or to `[]` to search every company.
 
 Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them. Shortening `DATA_LOOKBACK_DAYS` doesn't remove chunks an earlier, longer run stored.
 

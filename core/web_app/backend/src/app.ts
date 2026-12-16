@@ -3,17 +3,18 @@ import type { Config } from "./config.js";
 import { applyBaseMiddleware } from "./middleware/base.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { createAskRouter } from "./routes/ask.js";
+import type { CompanyDirectory } from "./services/companyDirectory.js";
 import { GeminiClient } from "./services/llm.js";
 import { RagService } from "./services/rag.js";
 import { VectorStore } from "./services/vectorStore.js";
 
-export function createApp(config: Config): Express {
+export function createApp(config: Config, companies: CompanyDirectory): Express {
   const app = express();
   applyBaseMiddleware(app, config);
 
   const vectorStore = new VectorStore(config.chroma);
   const geminiClient = new GeminiClient(config.gemini);
-  const rag = new RagService(vectorStore, geminiClient, config.retrievalTopK);
+  const rag = new RagService(vectorStore, geminiClient, companies, config.retrievalTopK);
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });

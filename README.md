@@ -25,14 +25,15 @@ The ingestion worker is a Python service (managed with [uv](https://docs.astral.
 
 ### Backend
 
-The backend is an Express 5 API written in TypeScript, in the `@financial-rag/backend` package of the npm workspace in [`core/web_app/`](core/web_app/). `POST /api/ask` takes a user's prompt and answers it with the same retrieve-and-generate flow as the ingestion worker's last two stages: it embeds the prompt with `all-MiniLM-L6-v2` (the ONNX port run by transformers.js, so the vectors match the stored ones), queries Chroma for the nearest chunks, and asks Gemini to answer from those chunks only. The Gemini model is set by `GEMINI_MODEL_NAME`.
+The backend is an Express 5 API written in TypeScript, in the `@financial-rag/backend` package of the npm workspace in [`core/web_app/`](core/web_app/). `POST /api/ask` takes a user's prompt and answers it with the same retrieve-and-generate flow as the ingestion worker's last two stages: it embeds the prompt with `all-MiniLM-L6-v2` (the ONNX port run by transformers.js, so the vectors match the stored ones), queries Chroma for the nearest chunks, and asks Gemini to answer from those chunks only. When the prompt names companies, by ticker or by name, it searches only their facts, so other companies' facts can't crowd them out. The Gemini model is set by `GEMINI_MODEL_NAME`.
 
 - **`applyBaseMiddleware`** ([`middleware/base.ts`](core/web_app/backend/src/middleware/base.ts)) registers the middleware every route shares: request logging (morgan), security headers (helmet), CORS, a per-IP rate limit on `/api` (express-rate-limit), a 16 KB JSON body limit, and a query parser that keeps one string per parameter.
-- **`RagService`** ([`services/rag.ts`](core/web_app/backend/src/services/rag.ts)) runs embed → retrieve → generate and returns the answer with its numbered sources.
+- **`RagService`** ([`services/rag.ts`](core/web_app/backend/src/services/rag.ts)) runs embed → retrieve → generate and returns the answer with its numbered sources and the companies it searched.
+- **`CompanyDirectory`** ([`services/companyDirectory.ts`](core/web_app/backend/src/services/companyDirectory.ts)) downloads SEC's ticker list on startup, and **`detectCompanies`** ([`services/companyDetection.ts`](core/web_app/backend/src/services/companyDetection.ts)) matches a prompt's tickers and company names against it. Set `SEC_CONTACT_EMAIL` in the backend's `.env` to turn this on.
 
 ### Frontend
 
-The frontend is a React + TypeScript chat page built with Vite, in the `@financial-rag/frontend` package of the same workspace. It sends each prompt to `POST /api/ask` with the Fetch API and shows the answer with its cited sources. Messages are kept in the browser's `localStorage` for now.
+The frontend is a React + TypeScript chat page built with Vite, in the `@financial-rag/frontend` package of the same workspace. It sends each prompt to `POST /api/ask` with the Fetch API and shows the answer with its cited sources, and the searched companies as chips that can be removed or added to re-ask the question. Messages are kept in the browser's `localStorage` for now.
 
 - **Messaging module** ([`src/messaging/`](core/web_app/frontend/src/messaging/)) owns all backend calls (`api.ts`) and message storage (`storage.ts`, behind a `MessageStore` interface). The `useChat` hook connects the two to the UI.
 - The app calls `/api` on its own origin: the Vite dev server forwards it to the backend in development, and nginx does in Docker, so no CORS setup is needed.

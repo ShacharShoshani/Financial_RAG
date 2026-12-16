@@ -17,6 +17,11 @@ function optional(name: string, fallback: string): string {
   return process.env[name]?.trim() || fallback;
 }
 
+/** An optional variable with no default: null when unset or blank. */
+function optionalOrNull(name: string): string | null {
+  return process.env[name]?.trim() || null;
+}
+
 function positiveInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
@@ -41,6 +46,11 @@ export interface Config {
     apiKey: string;
     modelName: string;
   };
+  sec: {
+    /** Sent in the User-Agent the SEC requires. Null turns company detection off. */
+    contactEmail: string | null;
+    appName: string;
+  };
 }
 
 export function loadConfig(): Config {
@@ -60,6 +70,10 @@ export function loadConfig(): Config {
     gemini: {
       apiKey: required("GEMINI_API_KEY"),
       modelName: required("GEMINI_MODEL_NAME"),
+    },
+    sec: {
+      contactEmail: optionalOrNull("SEC_CONTACT_EMAIL"),
+      appName: optional("APP_NAME", "FinancialRAGBackend/1.0"),
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { ChatMessage, Source } from "../messaging";
+import { CompanyChips } from "./CompanyChips";
 
 /** Only link to http(s) URLs, so stored data can't inject a javascript: link. */
 function safeHref(url: string | null): string | null {
@@ -31,18 +32,40 @@ function SourceItem({ source }: { source: Source }) {
   );
 }
 
-export function MessageBubble({ message }: { message: ChatMessage }) {
+interface MessageBubbleProps {
+  message: ChatMessage;
+  /** True while any request is in flight, which locks the company chips. */
+  busy: boolean;
+  /** True while this message is being re-asked with other companies. */
+  refining: boolean;
+  onRefine: (messageId: string, tickers: string[]) => void;
+}
+
+export function MessageBubble({ message, busy, refining, onRefine }: MessageBubbleProps) {
   const time = new Date(message.createdAt).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
   });
-  const classes = ["bubble", `bubble--${message.role}`, message.isError ? "bubble--error" : ""]
+  const classes = [
+    "bubble",
+    `bubble--${message.role}`,
+    message.isError ? "bubble--error" : "",
+    refining ? "bubble--refining" : "",
+  ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <article className={classes}>
-      <p className="bubble__content">{message.content}</p>
+    <article className={classes} aria-busy={refining}>
+      {/* Answers saved before company filtering have no question, so they can't be re-asked. */}
+      {message.role === "assistant" && message.question !== undefined && (
+        <CompanyChips
+          companies={Array.isArray(message.companies) ? message.companies : []}
+          disabled={busy}
+          onChange={(tickers) => onRefine(message.id, tickers)}
+        />
+      )}
+      <p className="bubble__content">{refining ? "Searching again…" : message.content}</p>
 
       {message.sources && message.sources.length > 0 && (
         <details className="sources">

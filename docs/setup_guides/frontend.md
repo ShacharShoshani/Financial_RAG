@@ -2,7 +2,7 @@
 
 This guide covers running the chat UI in [`core/web_app/frontend/`](../../core/web_app/frontend/). The frontend is a React 19 + TypeScript app built with Vite, in the `@financial-rag/frontend` package of the npm workspace at [`core/web_app/`](../../core/web_app/).
 
-The page is a single chat. Each prompt goes to the backend's `POST /api/ask`. The answer appears with its model name and a collapsible list of the SEC excerpts it cites. The conversation is saved in the browser's `localStorage`, so it survives a reload. **Clear chat** deletes it.
+The page is a single chat. Each prompt goes to the backend's `POST /api/ask`. The answer appears with its model name and a collapsible list of the SEC excerpts it cites. Above each answer, chips such as "Apple Inc. (AAPL) ✕" show the companies the search was limited to, or "all companies". Removing a chip, or adding a company by ticker or name, asks the question again with that list and replaces the answer. A company with no stored facts shows as a dashed chip marked "no data". The conversation is saved in the browser's `localStorage`, so it survives a reload. **Clear chat** deletes it.
 
 ## How it's organised
 
@@ -11,8 +11,8 @@ The page is a single chat. Each prompt goes to the backend's `POST /api/ask`. Th
 | [`src/messaging/`](../../core/web_app/frontend/src/messaging/) | Everything that talks to the backend or stores messages. Components import only from its `index.ts` |
 | `src/messaging/api.ts` | `askBackend()` sends the prompt with the Fetch API and turns failures into an `ApiError` with a message the user can read |
 | `src/messaging/storage.ts` | The `MessageStore` interface and its `localStorage` implementation. To keep messages somewhere else later, such as the backend, add another `MessageStore` and pass it to `useChat` |
-| `src/messaging/useChat.ts` | React hook that holds the messages, sends prompts, saves every change and cancels a pending request on **Clear chat** |
-| [`src/components/`](../../core/web_app/frontend/src/components/) | The chat page, message bubbles and input box |
+| `src/messaging/useChat.ts` | React hook that holds the messages, sends prompts, re-asks an answer with other companies (`refine`), saves every change and cancels a pending request on **Clear chat** |
+| [`src/components/`](../../core/web_app/frontend/src/components/) | The chat page, message bubbles, company chips and input box |
 
 The browser always calls `/api/...` on the page's own origin. In development the Vite dev server forwards those requests to the backend; in Docker, nginx does. The browser never makes a cross-origin request, so the backend's `CORS_ORIGINS` doesn't need an entry for the frontend.
 

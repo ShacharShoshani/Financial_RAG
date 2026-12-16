@@ -9,13 +9,14 @@ Two failure modes showed up in testing:
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Extend the lookback window to 90 days
+## 1. Extend the lookback window to 100 days
 
-**Why:** Every company files a 10-Q or 10-K each quarter, so a 90-day window should include every active company's latest report. That fixes most "no data" answers. Filings also repeat the year-earlier figures, so comparisons with the same quarter last year keep working.
+**Why:** Every company files a 10-Q or 10-K each quarter, so a 100-day window (a quarter plus the filing deadline) should include every active company's latest report. That fixes most "no data" answers. Filings also repeat the year-earlier figures, so comparisons with the same quarter last year keep working.
 
-- [ ] Time a run with `DATA_LOOKBACK_DAYS=90` in `core/ingestion_worker/.env`. The worker prints chunks per second, so you can check that it stays practical on a local machine. Expect about 3× the 30-day run.
+- [x] Make 100 days the default (`DEFAULT_LOOKBACK_DAYS` in `main.py`, `.env.example` and `docs/setup_guides/ingestion_worker.md`).
+- [ ] Time a run with the 100-day default. The worker prints chunks per second, so you can check that the run time stays practical. Expect about 3× the 30-day run.
 - [ ] Re-run the Apple question in the frontend. It should cite Apple's facts.
-- [ ] If 90 days goes well, consider updating `DEFAULT_LOOKBACK_DAYS` in `main.py`, `.env.example` and `docs/setup_guides/ingestion_worker.md`.
+- [ ] If the run is too slow or Chroma runs out of memory, lower the default and note the limit here.
 
 **Done when:** a question about any large company that is currently filing gets an answer from its own facts.
 

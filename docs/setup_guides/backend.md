@@ -46,6 +46,7 @@ cp backend/.env.example backend/.env
 | `RETRIEVAL_TOP_K` | no | `40` | Number of chunks retrieved and passed to Gemini. When a question names several companies, they share it equally |
 | `SEC_CONTACT_EMAIL` | no | none | Contact email for the `User-Agent` header SEC requires when the backend downloads its company list. Without it, [company detection](#company-detection) is off and every question searches all companies |
 | `APP_NAME` | no | `FinancialRAGBackend/1.0` | App name for the same `User-Agent` header |
+| `COMPANY_LLM_FALLBACK` | no | `true` | When matching finds no company in a question, ask Gemini for the tickers it names. Costs one extra Gemini request for each such question. `true` or `false` |
 
 ### 3. Run the API
 
@@ -153,9 +154,11 @@ On startup, the backend downloads SEC's [`company_tickers.json`](https://www.sec
 A question matches a company by:
 
 - **Ticker**, written in upper case (`AAPL`), or in any case with a `$` prefix (`$aapl`). One-letter tickers (`$F`) and tickers that are also common abbreviations (`$AI`, `$EPS`) need the `$`.
-- **Full name**, without suffixes such as Inc., Corp., Co., Holdings and state tags like `\DE\`: "Apple", "Microsoft", "Bank of America", "Johnson & Johnson", "Exxon Mobil". A one-word name such as Apple, Target or Visa is often an everyday word too, so it matches only when capitalized. Partial names don't match: "Goldman" doesn't find Goldman Sachs, and "Ford" doesn't find Ford Motor.
+- **Full name**, without suffixes such as Inc., Corp., Co., Holdings and state tags like `\DE\`: "Apple", "Microsoft", "Bank of America", "Johnson & Johnson", "Exxon Mobil". A one-word name such as Apple, Target or Visa is often an everyday word too, so it matches only when capitalized. Partial names don't match: "Goldman" doesn't find Goldman Sachs, and "Ford" doesn't find Ford Motor. Matching first words would cause false matches, such as "Free Cash Flow" for Free Flow USA.
 
-Up to 5 companies are detected per question. A company with several tickers (GOOGL, GOOG) is searched under all of them. When detection misses or picks the wrong company, the chat UI lets the user remove a company or add one, which re-asks the question with the `tickers` field.
+If matching finds no company, the backend asks Gemini, which knows short names, for the tickers the question names. Gemini answers in JSON that follows a schema, `{"tickers": ["F", "GS"]}`, with an empty list when the question names no specific company. The backend keeps only tickers on SEC's list, so an invented ticker can't narrow the search. If that call fails, the question is searched without a filter. This costs one extra Gemini request for every question that matching finds no company in, including general ones such as "Which companies grew fastest?". Set `COMPANY_LLM_FALLBACK=false` to save that request. The fallback is also skipped until SEC's list has loaded.
+
+Up to 5 companies are detected per question, by either method. A company with several tickers (GOOGL, GOOG) is searched under all of them. When detection misses or picks the wrong company, the chat UI lets the user remove a company or add one, which re-asks the question with the `tickers` field.
 
 ### `GET /health`
 

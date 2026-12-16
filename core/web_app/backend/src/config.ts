@@ -22,6 +22,14 @@ function optionalOrNull(name: string): string | null {
   return process.env[name]?.trim() || null;
 }
 
+function boolean(name: string, fallback: boolean): boolean {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  throw new Error(`Environment variable ${name} must be "true" or "false", got "${raw}"`);
+}
+
 function positiveInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
@@ -42,6 +50,8 @@ export interface Config {
     collection: string;
   };
   retrievalTopK: number;
+  /** Ask Gemini for the companies when matching finds none in a question. */
+  companyLlmFallback: boolean;
   gemini: {
     apiKey: string;
     modelName: string;
@@ -67,6 +77,7 @@ export function loadConfig(): Config {
       collection: optional("CHROMA_COLLECTION", "financial_chunks"),
     },
     retrievalTopK: positiveInt("RETRIEVAL_TOP_K", 40),
+    companyLlmFallback: boolean("COMPANY_LLM_FALLBACK", true),
     gemini: {
       apiKey: required("GEMINI_API_KEY"),
       modelName: required("GEMINI_MODEL_NAME"),

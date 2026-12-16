@@ -29,7 +29,7 @@ The backend is an Express 5 API written in TypeScript, in the `@financial-rag/ba
 
 - **`applyBaseMiddleware`** ([`middleware/base.ts`](core/web_app/backend/src/middleware/base.ts)) registers the middleware every route shares: request logging (morgan), security headers (helmet), CORS, a per-IP rate limit on `/api` (express-rate-limit), a 16 KB JSON body limit, and a query parser that keeps one string per parameter.
 - **`RagService`** ([`services/rag.ts`](core/web_app/backend/src/services/rag.ts)) runs embed → retrieve → generate and returns the answer with its numbered sources and the companies it searched.
-- **`CompanyDirectory`** ([`services/companyDirectory.ts`](core/web_app/backend/src/services/companyDirectory.ts)) downloads SEC's ticker list on startup, and **`detectCompanies`** ([`services/companyDetection.ts`](core/web_app/backend/src/services/companyDetection.ts)) matches a prompt's tickers and company names against it. Set `SEC_CONTACT_EMAIL` in the backend's `.env` to turn this on.
+- **`CompanyDirectory`** ([`services/companyDirectory.ts`](core/web_app/backend/src/services/companyDirectory.ts)) downloads SEC's ticker list on startup, and **`detectCompanies`** ([`services/companyDetection.ts`](core/web_app/backend/src/services/companyDetection.ts)) matches a prompt's tickers and company names against it. If that finds none, **`extractCompaniesWithLlm`** ([`services/companyExtraction.ts`](core/web_app/backend/src/services/companyExtraction.ts)) asks Gemini for the tickers as schema-checked JSON, which catches short names like "Ford". Set `SEC_CONTACT_EMAIL` in the backend's `.env` to turn this on.
 
 ### Frontend
 

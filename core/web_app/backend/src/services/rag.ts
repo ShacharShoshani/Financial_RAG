@@ -1,5 +1,6 @@
 import { detectCompanies } from "./companyDetection.js";
 import type { Company, CompanyDirectory } from "./companyDirectory.js";
+import { extractCompaniesWithLlm } from "./companyExtraction.js";
 import { embed } from "./embedder.js";
 import type { GeminiClient } from "./llm.js";
 import type { RetrievedChunk, VectorStore } from "./vectorStore.js";
@@ -74,12 +75,19 @@ function buildPrompt(question: string, chunks: RetrievedChunk[]): string {
   );
 }
 
+export interface RagOptions {
+  /** Chunks retrieved per question, split equally between the companies searched. */
+  topK: number;
+  /** Ask Gemini for the companies when matching finds none in a question. */
+  companyLlmFallback: boolean;
+}
+
 export class RagService {
   constructor(
     private readonly store: VectorStore,
     private readonly llm: GeminiClient,
     private readonly companies: CompanyDirectory,
-    private readonly topK: number,
+    private readonly options: RagOptions,
   ) {}
 
   /**
@@ -89,20 +97,20 @@ export class RagService {
    * every company.
    */
   async answer(question: string, tickers?: readonly string[]): Promise<Answer> {
-    const companies =
-      tickers === undefined ? detectCompanies(question, this.companies) : this.resolve(tickers);
+    const companies = tickers === undefined ? await this.detect(question) : this.resolve(tickers);
     const embedding = await embed(question);
 
     // One search per company, splitting K between them, so a company with
     // closer-matching facts can't crowd another out of a comparison.
-    const perCompany = companies.length > 0 ? Math.ceil(this.topK / companies.length) : this.topK;
+    const { topK } = this.options;
+    const perCompany = companies.length > 0 ? Math.ceil(topK / companies.length) : topK;
     const results = await (companies.length > 0
       ? Promise.all(
           companies.map((company) =>
             this.store.querySimilar(embedding, perCompany, company.tickers),
           ),
         )
-      : Promise.all([this.store.querySimilar(embedding, this.topK)]));
+      : Promise.all([this.store.querySimilar(embedding, topK)]));
     const chunks = results.flat().sort((a, b) => a.distance - b.distance);
 
     const searched: SearchedCompany[] = companies.map((company, i) => ({
@@ -139,6 +147,26 @@ export class RagService {
       })),
       companies: searched,
     };
+  }
+
+  /**
+   * Find the companies a question names: by matching tickers and names first,
+   * then, if that finds none, by asking Gemini, which also knows short names
+   * such as "Ford" or "Goldman". Gemini is skipped until SEC's list has loaded,
+   * since its tickers are checked against that list.
+   */
+  private async detect(question: string): Promise<Company[]> {
+    const matched = detectCompanies(question, this.companies);
+    if (matched.length > 0 || !this.options.companyLlmFallback || this.companies.size === 0) {
+      return matched;
+    }
+    const extracted = await extractCompaniesWithLlm(question, this.llm, this.companies);
+    if (extracted.length > 0) {
+      console.log(
+        `Gemini found companies matching missed: ${extracted.map((c) => c.tickers[0]).join(", ")}`,
+      );
+    }
+    return extracted;
   }
 
   /** Resolve hand-picked tickers or names, dropping repeats of the same company. */

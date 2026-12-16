@@ -14,7 +14,10 @@ export function createApp(config: Config, companies: CompanyDirectory): Express 
 
   const vectorStore = new VectorStore(config.chroma);
   const geminiClient = new GeminiClient(config.gemini);
-  const rag = new RagService(vectorStore, geminiClient, companies, config.retrievalTopK);
+  const rag = new RagService(vectorStore, geminiClient, companies, {
+    topK: config.retrievalTopK,
+    companyLlmFallback: config.companyLlmFallback,
+  });
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });

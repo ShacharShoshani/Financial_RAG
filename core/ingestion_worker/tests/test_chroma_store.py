@@ -10,6 +10,7 @@ class FakeCollection:
     def __init__(self):
         self.points: dict[str, dict] = {}
         self.upsert_calls = 0
+        self.last_where: dict | None = None
 
     def upsert(self, *, ids, embeddings, documents, metadatas):
         self.upsert_calls += 1
@@ -18,6 +19,25 @@ class FakeCollection:
 
     def count(self) -> int:
         return len(self.points)
+
+    def query(self, *, query_embeddings, n_results, where=None, include):
+        # Supports only the {"ticker_symbol": {"$in": [...]}} filter the store sends.
+        self.last_where = where
+        allowed = where["ticker_symbol"]["$in"] if where else None
+        query = query_embeddings[0]
+        scored = sorted(
+            (sum((a - b) ** 2 for a, b in zip(point["embedding"], query)), id_)
+            for id_, point in self.points.items()
+            if allowed is None or point["metadata"]["ticker_symbol"] in allowed
+        )[:n_results]
+        ids = [id_ for _, id_ in scored]
+        return {
+            "ids": [ids],
+            "documents": [[self.points[i]["document"] for i in ids]],
+            "metadatas": [[self.points[i]["metadata"] for i in ids]],
+            "embeddings": [[self.points[i]["embedding"] for i in ids]],
+            "distances": [[distance for distance, _ in scored]],
+        }
 
     def get(self, *, ids, include):
         found = [i for i in ids if i in self.points]
@@ -46,12 +66,14 @@ class FakeClient:
 def make_context(
     document_id: str = "edgar:AAPL:us-gaap:Revenues:USD::2025-09-27:0000320193-25-000079",
     chunk_index: int = 0,
+    ticker: str = "AAPL",
+    embedding: list[float] | None = None,
 ) -> EmbeddingContext:
     document = FinancialDocument(
         document_id=document_id,
-        title="AAPL Revenues as of 2025-09-27",
+        title=f"{ticker} Revenues as of 2025-09-27",
         content="Revenue was 100.",
-        ticker_symbol="AAPL",
+        ticker_symbol=ticker,
         document_type="historical_company_facts",
         publish_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
         publisher="SEC EDGAR",
@@ -63,7 +85,7 @@ def make_context(
             document=document, tokens=tokens, token_offsets=[0, 8, 12]
         ),
         chunk=TextChunk(index=chunk_index, text="Revenue was 100.", token_start=0, token_end=3),
-        embedding=[0.1, 0.2, 0.3],
+        embedding=embedding or [0.1, 0.2, 0.3],
     )
 
 
@@ -158,3 +180,35 @@ def test_payload_size_adds_up_across_chunks():
     one = chroma.payload_size_bytes([make_context()])
     assert chroma.payload_size_bytes([make_context(), make_context(chunk_index=1)]) == 2 * one
     assert chroma.payload_size_bytes([]) == 0
+
+
+def store_two_companies() -> None:
+    # The other company's chunk sits closer to the query, as when it crowds Apple out.
+    chroma.store_embeddings(
+        [
+            make_context(document_id="apple", ticker="AAPL", embedding=[1.0, 0.0, 0.0]),
+            make_context(document_id="bank", ticker="BANK", embedding=[0.0, 1.0, 0.0]),
+        ]
+    )
+
+
+def test_query_similar_chunks_searches_everything_without_tickers(fake_client):
+    store_two_companies()
+
+    results = chroma.query_similar_chunks([0.0, 1.0, 0.0], top_k=1)
+    assert fake_client.collection.last_where is None
+    assert [chunk.metadata["ticker_symbol"] for chunk, _ in results] == ["BANK"]
+
+
+def test_query_similar_chunks_filters_by_tickers(fake_client):
+    store_two_companies()
+
+    results = chroma.query_similar_chunks([0.0, 1.0, 0.0], top_k=1, tickers=["AAPL"])
+    assert fake_client.collection.last_where == {"ticker_symbol": {"$in": ["AAPL"]}}
+    assert [chunk.metadata["ticker_symbol"] for chunk, _ in results] == ["AAPL"]
+
+
+def test_query_similar_chunks_returns_nothing_for_an_unknown_ticker(fake_client):
+    store_two_companies()
+
+    assert chroma.query_similar_chunks([1.0, 0.0, 0.0], top_k=5, tickers=["MSFT"]) == []

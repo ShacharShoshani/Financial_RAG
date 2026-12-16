@@ -4,6 +4,7 @@ import {
   ChromaNotFoundError,
   type Collection,
   type Metadata,
+  type Where,
 } from "chromadb";
 import type { Config } from "../config.js";
 import { HttpError } from "../middleware/errors.js";
@@ -24,8 +25,18 @@ export class VectorStore {
     this.client = new ChromaClient({ host: config.host, port: config.port });
   }
 
-  /** Return the topK stored chunks nearest to the query embedding, most similar first. */
-  async querySimilar(embedding: number[], topK: number): Promise<RetrievedChunk[]> {
+  /**
+   * Return the topK stored chunks nearest to the query embedding, most similar
+   * first. With tickers, only chunks of those companies are searched; with none,
+   * the whole collection is.
+   */
+  async querySimilar(
+    embedding: number[],
+    topK: number,
+    tickers: readonly string[] = [],
+  ): Promise<RetrievedChunk[]> {
+    const where: Where | undefined =
+      tickers.length > 0 ? { ticker_symbol: { $in: [...tickers] } } : undefined;
     let result;
     try {
       const collection = await this.getCollection();
@@ -33,6 +44,7 @@ export class VectorStore {
         queryEmbeddings: [embedding],
         nResults: topK,
         include: ["documents", "metadatas", "distances"],
+        ...(where && { where }),
       });
     } catch (err) {
       throw this.toHttpError(err);

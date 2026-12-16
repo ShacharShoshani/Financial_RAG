@@ -3,11 +3,36 @@ import { HttpError } from "../middleware/errors.js";
 import type { RagService } from "../services/rag.js";
 
 const MAX_PROMPT_CHARS = 2000;
+const MAX_TICKERS = 10;
+const MAX_TICKER_CHARS = 100;
+
+/** Validate the optional `tickers` field: undefined when absent, else the trimmed entries. */
+function parseTickers(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_TICKERS ||
+    !value.every(
+      (entry) =>
+        typeof entry === "string" && entry.trim() !== "" && entry.length <= MAX_TICKER_CHARS,
+    )
+  ) {
+    throw new HttpError(
+      400,
+      `"tickers" must be an array of at most ${MAX_TICKERS} non-empty strings of up to ${MAX_TICKER_CHARS} characters`,
+    );
+  }
+  return value.map((entry: string) => entry.trim());
+}
 
 /**
  * POST /api/ask
- *   body:     { "prompt": "What was Apple's revenue in 2023?" }
- *   response: { "answer": "...", "model": "...", "sources": [...] }
+ *   body:     { "prompt": "What was Apple's revenue in 2023?", "tickers": ["AAPL"] }
+ *   response: { "answer": "...", "model": "...", "sources": [...], "companies": [...] }
+ *
+ * `tickers` is optional. Without it, the companies are detected from the
+ * prompt. With it, those companies (tickers or names) are searched instead,
+ * and an empty list searches every company.
  */
 export function createAskRouter(rag: RagService): Router {
   const router = Router();
@@ -21,8 +46,10 @@ export function createAskRouter(rag: RagService): Router {
       throw new HttpError(400, `"prompt" must be at most ${MAX_PROMPT_CHARS} characters`);
     }
 
+    const tickers = parseTickers(req.body?.tickers);
+
     // Express 5 forwards a rejected promise from an async handler to the error handler.
-    res.json(await rag.answer(prompt.trim()));
+    res.json(await rag.answer(prompt.trim(), tickers));
   });
 
   return router;

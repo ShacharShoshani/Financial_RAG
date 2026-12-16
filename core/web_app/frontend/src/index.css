@@ -133,6 +133,121 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* ---- rendered answers */
+
+.answer {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+/* Space between blocks, but none above the first or below the last. */
+.answer > * {
+  margin: 0 0 0.75em;
+}
+
+.answer > :last-child {
+  margin-bottom: 0;
+}
+
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4 {
+  margin-top: 1.1em;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.answer > h1:first-child,
+.answer > h2:first-child,
+.answer > h3:first-child,
+.answer > h4:first-child {
+  margin-top: 0;
+}
+
+.answer ul,
+.answer ol {
+  padding-left: 1.4em;
+}
+
+.answer li + li,
+.answer li > ul,
+.answer li > ol {
+  margin-top: 0.3em;
+}
+
+.answer li > p {
+  margin: 0;
+}
+
+.answer strong {
+  font-weight: 650;
+}
+
+.answer code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--bg);
+  font-size: 0.9em;
+}
+
+.answer a {
+  color: var(--accent);
+}
+
+.answer__table {
+  overflow-x: auto;
+}
+
+.answer table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer th,
+.answer td {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.answer th {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+/* [n] citations as small raised numbers instead of bracketed text. */
+.cite {
+  margin-left: 2px;
+  font-size: 0.72em;
+  vertical-align: 0.45em;
+  line-height: 1;
+}
+
+.cite a {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.cite + .cite {
+  margin-left: 2px;
+}
+
+.cite a:hover,
+.cite a:focus-visible {
+  border-color: var(--accent);
+}
+
 .bubble__meta {
   margin-top: 6px;
   font-size: 0.75rem;
@@ -179,6 +294,93 @@ body {
   }
 }
 
+.bubble--refining .bubble__content {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ---- company chips */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+}
+
+.chips__label,
+.chips__all {
+  color: var(--muted);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.chip--empty {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.chip__note {
+  font-style: italic;
+}
+
+.chip__remove,
+.chip__add {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip__remove {
+  padding: 0 4px;
+  border-radius: 50%;
+  line-height: 1.4;
+}
+
+.chip__remove:hover:not(:disabled),
+.chip__add:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.chip__remove:disabled,
+.chip__add:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.chips__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chips__add input {
+  width: 9.5rem;
+  padding: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.chips__add input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 /* ---- sources */
 
 .sources {
@@ -203,6 +405,12 @@ body {
 .source {
   padding: 8px 10px;
   border-left: 3px solid var(--border);
+}
+
+.source--highlighted {
+  border-left-color: var(--accent);
+  background: var(--bg);
+  transition: background 0.3s;
 }
 
 .source__head {

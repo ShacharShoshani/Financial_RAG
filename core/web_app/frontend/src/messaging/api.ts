@@ -47,18 +47,32 @@ function isAskResponse(value: unknown): value is AskResponse {
     "model" in value &&
     typeof value.model === "string" &&
     "sources" in value &&
-    Array.isArray(value.sources)
+    Array.isArray(value.sources) &&
+    "companies" in value &&
+    Array.isArray(value.companies)
   );
 }
 
+export interface AskOptions {
+  /**
+   * The companies (tickers or names) to search, replacing the ones the backend
+   * would detect in the prompt. An empty list searches every company.
+   */
+  tickers?: string[];
+  signal?: AbortSignal;
+}
+
 /** Send a prompt to `POST /api/ask` and return the grounded answer. */
-export async function askBackend(prompt: string, signal?: AbortSignal): Promise<AskResponse> {
+export async function askBackend(
+  prompt: string,
+  { tickers, signal }: AskOptions = {},
+): Promise<AskResponse> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/api/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify(tickers === undefined ? { prompt } : { prompt, tickers }),
       signal: signal ?? null,
     });
   } catch (err) {

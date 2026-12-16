@@ -9,38 +9,13 @@ Two failure modes showed up in testing:
 
 The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing deadline, so every company that files on schedule has its latest report stored. A run stores 5,121 of 6,971 companies and 1.73 million facts, about 5.8× the 30-day collection, including Apple's 461 facts from its 10-K filed 2026-11-03. It takes about 2 h 07 m, and Chroma uses about 4 GB of RAM and 8.2 GB of disk. With that collection, a third failure mode appeared:
 
-- **Crowded-out company.** "Describe Apple's financial data in plain english" got "the excerpts do not contain any information regarding Apple". Apple's 461 facts are in the collection, but the question's vector matched "Information Technology and Data Processing" facts from banks, so all 40 excerpts came from other companies. The company name carries little weight among 1.7 million facts.
+- **Crowded-out company.** "Describe Apple's financial data in plain english" got "the excerpts do not contain any information regarding Apple". Apple's 461 facts are in the collection, but the question's vector matched "Information Technology and Data Processing" facts from banks, so all 40 excerpts came from other companies. The company name carries little weight among 1.7 million facts. **Fixed:** the backend now limits the search to the companies a question names, found by matching tickers and names or, failing that, by asking Gemini. See "Company detection" in the backend setup guide.
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Filter retrieval by the companies a question names
+## 1. Re-tune `RETRIEVAL_TOP_K` after re-ingesting
 
-**Why:** With 1.7 million facts, similarity search alone lets other companies crowd out the one the user asked about (see "Crowded-out company" above). Restricting the Chroma query to the named company's `ticker_symbol` guarantees its facts are the ones ranked, and also stops wrong-company matches like AppSoft (ASFT) for Apple.
-
-**Approach (hybrid):** detect the companies automatically, and show them in the chat UI as removable chips, such as "Searching: Apple Inc. (AAPL) ✕", so the user can fix a wrong match or add a company.
-
-- [ ] **Company list.** Have the backend download SEC's `company_tickers.json` (`https://www.sec.gov/files/company_tickers.json`, under 1 MB) on startup and keep the ticker, name and CIK of every company in memory. This keeps the backend independent of the worker. Details:
-  - SEC requires a `User-Agent` with an app name and contact email. Add the backend's own `SEC_CONTACT_EMAIL` (and `APP_NAME`) in `config.ts`, `core/web_app/backend/.env.example` and the backend setup guide.
-  - If the download fails, retry with backoff in the background. Don't block startup: until the list loads, answer questions unfiltered.
-  - The list includes companies that weren't ingested. When a detected company has no facts in Chroma, say so in the answer instead of returning an empty or unrelated one.
-- [ ] **Detection.** In a new backend service, match the question against tickers and company names. Normalise SEC's formal names ("MICROSOFT CORP", "US BANCORP \DE\") by dropping suffixes such as Inc., Corp. and Co. Watch out for:
-  - names that are everyday words (Apple, Target, Visa)
-  - tickers that are common words (`A`, `IT`, `ON`, `ALL`): match these only in upper case or with a `$` prefix
-  - several companies in one question ("Compare Apple and Microsoft")
-- [ ] **Fallback detection, if needed.** If plain matching proves unreliable, ask Gemini to extract the companies instead. That costs one more request per question against the free tier's daily limit, so try matching first.
-- [ ] **Filtered search.** In `services/vectorStore.ts`, accept a list of tickers and pass `where: { ticker_symbol: { $in: tickers } }` to the Chroma query. With no tickers, search unfiltered as today.
-- [ ] **API.** Return the detected companies with each answer, and accept an optional list of tickers in the request that overrides detection.
-- [ ] **Frontend.** Show the companies as chips above the answer; removing or adding one re-asks the question with that list. Keep the backend calls in `messaging/`.
-- [ ] **Worker.** Apply the same filter to the worker's sample retrieval in `main.py`, so its check question about Apple retrieves Apple's facts.
-- [ ] Update the README and the setup guides with the new behaviour and any new environment variable.
-
-**Test questions:** "Describe Apple's financial data in plain english", "What was AAPL's revenue?", "Compare Apple and Microsoft's operating income", and a question that names no company.
-
-**Done when:** the first three answers cite only the named companies' facts, the chips show the right companies, and the last question still gets an unfiltered answer.
-
-## 2. Re-tune `RETRIEVAL_TOP_K` after re-ingesting
-
-**Why:** A longer window stores more periods per company, so more facts compete for the same K slots. On the 30-day data, K≈70 would have caught the missing R&D facts. Facts from other companies appeared from rank 98, so going past about 100 adds noise rather than coverage.
+**Why:** A longer window stores more periods per company, so more facts compete for the same K slots. On the 30-day data, K≈70 would have caught the missing R&D facts. Facts from other companies appeared from rank 98, so going past about 100 adds noise rather than coverage. Since the company filter, the NVIDIA question searches only NVIDIA's facts, so other companies no longer compete: re-measure with the filter on, and watch for NVIDIA facts from other periods instead.
 
 - [ ] Re-run the ranking check for the NVIDIA multi-metric question. Note the ranks of the quarterly R&D facts and the first rank that belongs to another company.
 - [ ] Set `RETRIEVAL_TOP_K` in `core/web_app/backend/.env` to just above the rank of the last needed fact, probably 60–70, and keep it below the first other-company rank.
@@ -52,7 +27,7 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** the answer covers all five metrics, each with a correct citation.
 
-## 3. Split multi-part questions into one search per metric
+## 2. Split multi-part questions into one search per metric
 
 **Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down.
 
@@ -63,9 +38,9 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** the NVIDIA test question gets all five metrics with K=10 per search.
 
-## 4. Try a stronger model on the free tier
+## 3. Try a stronger model on the free tier
 
-**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 5, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
+**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 4, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
 - [ ] Before testing, raise `ATTEMPT_TIMEOUT_MS` in `core/web_app/backend/src/services/llm.ts` (currently 30 s), because stronger models think longer before answering.
 - [ ] Set `GEMINI_MODEL_NAME=gemini-4-hydrogen` and recreate the backend container.
@@ -75,7 +50,7 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** you've decided, from side-by-side answers, which model is the default.
 
-## 5. Ingest narrative text from filings
+## 4. Ingest narrative text from filings
 
 **Why:** The collection holds only numbers, so the assistant can answer "what was revenue" but never "why did revenue grow", "what risks does the company report" or "what did it announce this week". This step adds new kinds of questions rather than fixing current failures, and it's the most work.
 

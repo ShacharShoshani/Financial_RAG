@@ -1,4 +1,4 @@
-import { ApiError, GoogleGenAI } from "@google/genai";
+import { ApiError, GoogleGenAI, type GenerateContentConfig } from "@google/genai";
 import type { Config } from "../config.js";
 import { HttpError } from "../middleware/errors.js";
 
@@ -30,11 +30,32 @@ export class GeminiClient {
   }
 
   async generate(prompt: string): Promise<string> {
+    return this.request(prompt);
+  }
+
+  /**
+   * Ask for JSON that follows `schema` (a JSON Schema). Gemini constrains its
+   * output to the schema, but the caller should still validate the result.
+   */
+  async generateJson(prompt: string, schema: Record<string, unknown>): Promise<unknown> {
+    const text = await this.request(prompt, {
+      responseMimeType: "application/json",
+      responseJsonSchema: schema,
+    });
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw new HttpError(502, "The language model returned invalid JSON.", { cause: err });
+    }
+  }
+
+  private async request(prompt: string, config?: GenerateContentConfig): Promise<string> {
     let response;
     try {
       response = await this.client.models.generateContent({
         model: this.config.modelName,
         contents: prompt,
+        ...(config && { config }),
       });
     } catch (err) {
       throw toHttpError(err);

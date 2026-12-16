@@ -4,7 +4,7 @@ import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 
 export function ChatPage() {
-  const { messages, isSending, send, clear } = useChat();
+  const { messages, isSending, refiningId, send, refine, clear } = useChat();
   const endRef = useRef<HTMLDivElement>(null);
 
   // Keep the newest message in view.
@@ -37,9 +37,15 @@ export function ChatPage() {
           </div>
         )}
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} />
+          <MessageBubble
+            key={message.id}
+            message={message}
+            busy={isSending}
+            refining={message.id === refiningId}
+            onRefine={(id, tickers) => void refine(id, tickers)}
+          />
         ))}
-        {isSending && (
+        {isSending && refiningId === null && (
           <div
             className="bubble bubble--assistant bubble--pending"
             aria-label="Waiting for the answer"

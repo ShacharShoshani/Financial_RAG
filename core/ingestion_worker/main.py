@@ -55,6 +55,9 @@ EMBEDDING_BATCH_SIZE = 64
 CHUNK_OVERLAP_SUBWORDS = 32
 
 USER_QUESTION = "Describe Apple's financial data in plain english"
+# The tickers USER_QUESTION names, so retrieval searches only those companies'
+# facts and others can't crowd them out. Empty searches every company.
+USER_QUESTION_TICKERS = ["AAPL"]
 RETRIEVAL_TOP_K = 40
 
 # How far back to ingest, by filing date. Override with DATA_LOOKBACK_DAYS.
@@ -427,8 +430,11 @@ def main():
         # then pull the nearest chunks from the vector store.
         print_stage(5, "Retrieve")
         print_detail("Question", USER_QUESTION)
+        print_detail("Companies", ", ".join(USER_QUESTION_TICKERS) or "all")
         question_embedding = embedding_model.encode(USER_QUESTION).tolist()
-        retrieved = query_similar_chunks(question_embedding, top_k=RETRIEVAL_TOP_K)
+        retrieved = query_similar_chunks(
+            question_embedding, top_k=RETRIEVAL_TOP_K, tickers=USER_QUESTION_TICKERS
+        )
 
         print(f"\n  Top {len(retrieved)} chunks (lower distance = more similar)")
         for rank, (chunk, distance) in enumerate(retrieved, start=1):
@@ -442,6 +448,13 @@ def main():
         # ---------------------------------------------------------------- 6
         # Generate: answer the question grounded only in the retrieved chunks.
         print_stage(6, "Generate answer")
+        if not retrieved:
+            # Asking Gemini with no excerpts would only spend a request on "no information".
+            print(
+                f"⚠️  Generation skipped: no facts are stored for {', '.join(USER_QUESTION_TICKERS)}. "
+                "The company may not have filed within the lookback window."
+            )
+            return
         context_text = "\n\n".join(
             f"[{rank}] ({chunk.metadata.get('ticker_symbol')}, {chunk.metadata.get('title')})\n{chunk.text}"
             for rank, (chunk, _) in enumerate(retrieved, start=1)

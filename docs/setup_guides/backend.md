@@ -43,7 +43,10 @@ cp backend/.env.example backend/.env
 | `RATE_LIMIT_MAX` | no | `100` | Requests allowed per client IP per 15 minutes on `/api` routes |
 | `CHROMA_HOST` / `CHROMA_PORT` | no | `localhost` / `8000` | Chroma server address |
 | `CHROMA_COLLECTION` | no | `financial_chunks` | Collection the ingestion worker writes to |
-| `RETRIEVAL_TOP_K` | no | `40` | Number of chunks retrieved and passed to Gemini |
+| `RETRIEVAL_TOP_K` | no | `40` | Number of chunks retrieved and passed to Gemini. When a question names several companies, they share it equally |
+| `SEC_CONTACT_EMAIL` | no | none | Contact email for the `User-Agent` header SEC requires when the backend downloads its company list. Without it, [company detection](#company-detection) is off and every question searches all companies |
+| `APP_NAME` | no | `FinancialRAGBackend/1.0` | App name for the same `User-Agent` header |
+| `COMPANY_LLM_FALLBACK` | no | `true` | When matching finds no company in a question, ask Gemini for the tickers it names. Costs one extra Gemini request for each such question. `true` or `false` |
 
 ### 3. Run the API
 
@@ -100,7 +103,13 @@ In Thunder Client, create a `POST` request to `http://localhost:3000/api/ask` wi
 { "prompt": "What was Apple's revenue in fiscal 2025?" }
 ```
 
-The response holds the answer, the model that wrote it, and the excerpts it could cite, numbered to match the `[n]` citations in the answer:
+The backend detects the companies the prompt names and searches only their facts (see [Company detection](#company-detection)). To choose the companies yourself, add `tickers`, a list of up to 10 tickers or company names. It replaces detection, and an empty list searches every company:
+
+```json
+{ "prompt": "Compare their operating income", "tickers": ["AAPL", "Microsoft"] }
+```
+
+The response holds the answer, the model that wrote it, the excerpts it could cite, numbered to match the `[n]` citations in the answer, and the companies the search was limited to (empty when it searched every company):
 
 ```json
 {
@@ -115,9 +124,12 @@ The response holds the answer, the model that wrote it, and the excerpts it coul
       "distance": 0.266,
       "sourceUrl": "https://..."
     }
-  ]
+  ],
+  "companies": [{ "ticker": "AAPL", "name": "Apple Inc.", "hasFacts": true }]
 }
 ```
+
+`hasFacts` is `false` for a company with no facts in the collection, for example one whose latest filing is older than the ingestion worker's lookback window. The answer then starts with a note saying so. If none of the companies has facts, the backend returns that note as the answer without calling Gemini.
 
 A missing, empty or over-2,000-character `prompt` returns `400` with an `{"error": "..."}` body. Every error response uses that shape.
 
@@ -125,13 +137,28 @@ Errors from the services behind the API map to these statuses. The server log ke
 
 | Status | When |
 |--------|------|
-| `400` | The `prompt` is missing, empty, too long, or the body isn't valid JSON |
+| `400` | The `prompt` is missing, empty, too long, `tickers` isn't a list of up to 10 non-empty strings, or the body isn't valid JSON |
 | `429` | This client went over `RATE_LIMIT_MAX` requests in 15 minutes |
 | `502` | Gemini rejected the request (bad API key or unknown model name), failed, returned no answer (for example, blocked by safety filters), or couldn't be reached. The Chroma query also returns `502` when it fails |
 | `503` | Gemini's quota is used up (for example, the free tier's daily limit), with a `Retry-After` header. Also returned when Chroma is down or the collection doesn't exist yet |
 | `504` | Gemini didn't answer within 30 seconds on its last attempt |
 
 Gemini calls that fail with `408`, `429` or `5xx` are retried up to 2 more times with exponential backoff before the error is returned.
+
+### Company detection
+
+With 1.7 million facts in the collection, similarity search alone lets other companies' facts crowd out the company a question is about. So the backend limits the search to the companies the question names, running one search per company.
+
+On startup, the backend downloads SEC's [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) (under 1 MB) and keeps every company's tickers and name in memory. If the download fails, it retries in the background, waiting 5 seconds and doubling up to 10 minutes. Until the list loads, and whenever `SEC_CONTACT_EMAIL` is unset, questions are answered without a company filter.
+
+A question matches a company by:
+
+- **Ticker**, written in upper case (`AAPL`), or in any case with a `$` prefix (`$aapl`). One-letter tickers (`$F`) and tickers that are also common abbreviations (`$AI`, `$EPS`) need the `$`.
+- **Full name**, without suffixes such as Inc., Corp., Co., Holdings and state tags like `\DE\`: "Apple", "Microsoft", "Bank of America", "Johnson & Johnson", "Exxon Mobil". A one-word name such as Apple, Target or Visa is often an everyday word too, so it matches only when capitalized. Partial names don't match: "Goldman" doesn't find Goldman Sachs, and "Ford" doesn't find Ford Motor. Matching first words would cause false matches, such as "Free Cash Flow" for Free Flow USA.
+
+If matching finds no company, the backend asks Gemini, which knows short names, for the tickers the question names. Gemini answers in JSON that follows a schema, `{"tickers": ["F", "GS"]}`, with an empty list when the question names no specific company. The backend keeps only tickers on SEC's list, so an invented ticker can't narrow the search. If that call fails, the question is searched without a filter. This costs one extra Gemini request for every question that matching finds no company in, including general ones such as "Which companies grew fastest?". Set `COMPANY_LLM_FALLBACK=false` to save that request. The fallback is also skipped until SEC's list has loaded.
+
+Up to 5 companies are detected per question, by either method. A company with several tickers (GOOGL, GOOG) is searched under all of them. When detection misses or picks the wrong company, the chat UI lets the user remove a company or add one, which re-asks the question with the `tickers` field.
 
 ### `GET /health`
 

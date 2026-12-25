@@ -34,7 +34,7 @@ Narrative chunks are longer than facts, so the last column is a lower bound.
 
 Steps:
 
-- [ ] Choose the replacement: a self-hosted Chroma server on a cloud VM (the smallest code change, but you run and secure it) or another managed vector database (`stores/chroma.py` and `vectorStore.ts` would need rewriting). Compare monthly cost, write cost, record limits and filtering by ticker at the sizes above.
+- [ ] Choose the replacement: a self-hosted Chroma server on a cloud VM (the smallest code change, but you run and secure it) or another managed vector database (`stores/chroma.py` and `vectorStore.ts` would need rewriting). Compare monthly cost, write cost, record limits and filtering by ticker at the sizes above. Start from the comparison in [Vector storage options](docs/vector_storage_options/README.md).
 - [ ] Make ingestion resumable: record which companies are stored and skip them on a re-run. A full run takes hours, may be billed per write, and Colab sessions can disconnect.
 - [ ] Delete facts that fall outside the lookback window. The worker never removes old chunks, so the collection grows every quarter.
 - [ ] Worker: in `core/ingestion_worker/stores/chroma.py`, connect to the hosted database when it's configured, so local Chroma still works without it. Respect its limit on records per write.

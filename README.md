@@ -98,7 +98,9 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 
 ### Architecture
 
-- [`docs/architecture/`](docs/architecture/): no documents yet.
+- [Vector Storage Options](docs/vector_storage_options/README.md): hosted databases that could replace the local Chroma server, with their prices, estimated monthly cost for this project, regions in or near Israel, and what is still to be confirmed.
+
+- [`docs/architecture/`](docs/architecture/): no other documents yet.
 
 ### API specs
 

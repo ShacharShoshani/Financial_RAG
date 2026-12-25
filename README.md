@@ -48,7 +48,7 @@ uv run spacy download en_core_web_sm
 cp .env.example .env      # then set SEC_CONTACT_EMAIL and GEMINI_API_KEY
 uv run pytest
 docker compose -f ../../docker-compose.yml up -d chroma   # starts Chroma (port 8000) and Jaeger for Chroma traces (UI on port 16686)
-uv run python main.py     # embeds the EDGAR facts filed in the last DATA_LOOKBACK_DAYS (default 100) for every listed company, stores them in Chroma, reports the stored volume, then answers a sample question with Gemini
+uv run python main.py     # embeds the EDGAR facts filed in the current quarter and the DATA_LOOKBACK_QUARTERS (default 1) before it for every listed company, stores them in Chroma, reports the stored volume, then answers a sample question with Gemini
 ```
 
 To run the backend once Chroma holds data (it uses Node 26.13.1, pinned in `core/web_app/.nvmrc`):

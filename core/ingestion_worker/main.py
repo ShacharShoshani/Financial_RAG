@@ -1,7 +1,7 @@
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import urlparse
@@ -32,6 +32,7 @@ from utils import (
     busiest_interface,
     chunk_tokenized_context,
     directory_size_bytes,
+    filed_since_from_env,
     format_duration,
     format_size,
     interface_kind,
@@ -60,11 +61,6 @@ USER_QUESTION = "Describe Apple's financial data in plain english"
 USER_QUESTION_TICKERS = ["AAPL"]
 RETRIEVAL_TOP_K = 70
 
-# How far back to ingest, by filing date. Override with DATA_LOOKBACK_DAYS.
-# 100 days covers a full quarter plus the 10-Q/10-K filing deadline, so every
-# company that files on schedule has its latest report in the window.
-DEFAULT_LOOKBACK_DAYS = 100
-
 # The Chroma server's data directory (mounted by docker-compose.yml), measured to
 # report storage use. Override with CHROMA_DATA_DIR when Chroma runs elsewhere.
 DEFAULT_CHROMA_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "chroma_db"
@@ -90,19 +86,6 @@ def preview(text: str, limit: int = PREVIEW_CHARS) -> str:
     """Shorten text to one line for display."""
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[:limit] + "..."
-
-
-def lookback_days_from_env() -> int:
-    """Read DATA_LOOKBACK_DAYS, defaulting to 100 days. Exits if it isn't a positive integer."""
-    raw = os.getenv("DATA_LOOKBACK_DAYS", str(DEFAULT_LOOKBACK_DAYS))
-    try:
-        days = int(raw)
-    except ValueError:
-        days = 0
-    if days <= 0:
-        print(f"❌ DATA_LOOKBACK_DAYS must be a positive whole number of days, got {raw!r}.")
-        sys.exit(1)
-    return days
 
 
 def tokenize(nlp: spacy.language.Language, doc: FinancialDocument) -> TokenizedContext:
@@ -272,8 +255,12 @@ def main():
         print("❌ SEC_CONTACT_EMAIL is missing from the .env file.")
         sys.exit(1)
 
-    lookback_days = lookback_days_from_env()
-    filed_since = date.today() - timedelta(days=lookback_days)
+    today = date.today()
+    try:
+        filed_since = filed_since_from_env(today)
+    except (ValueError, OverflowError) as e:
+        print(f"❌ Invalid lookback window: {e}")
+        sys.exit(1)
 
     user_agent = f"{app_name} ({contact_email})"
     fetcher = HistoricalEdgarFetcher(user_agent=user_agent, filed_since=filed_since)
@@ -286,7 +273,9 @@ def main():
         # ---------------------------------------------------------------- 1
         print_stage(1, "Select companies")
         print_detail("User-Agent", user_agent)
-        print_detail("Lookback", f"{lookback_days} days (facts filed since {filed_since})")
+        print_detail(
+            "Lookback", f"facts filed since {filed_since} ({(today - filed_since).days} days)"
+        )
 
         with timer.step("Prepare dataset"):
             dataset = fetcher.prepare_dataset()
@@ -374,7 +363,7 @@ def main():
             totals["payload"] += payload_size_bytes(embedding_contexts)
 
         if first is None:
-            print(f"❌ No facts were filed in the last {lookback_days} days; nothing was stored.")
+            print(f"❌ No facts were filed since {filed_since}; nothing was stored.")
             sys.exit(1)
 
         print(

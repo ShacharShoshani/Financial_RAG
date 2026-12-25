@@ -3,6 +3,7 @@ import type { Company, CompanyDirectory } from "./companyDirectory.js";
 import { extractCompaniesWithLlm } from "./companyExtraction.js";
 import { embed } from "./embedder.js";
 import type { GeminiClient } from "./llm.js";
+import { splitIntoSearches, type Search } from "./questionSearches.js";
 import type { RetrievedChunk, VectorStore } from "./vectorStore.js";
 
 export interface Source {
@@ -76,10 +77,32 @@ function buildPrompt(question: string, chunks: RetrievedChunk[]): string {
 }
 
 export interface RagOptions {
-  /** Chunks retrieved per question, split equally between the companies searched. */
+  /** The most chunks passed to Gemini per question, over all its searches. */
   topK: number;
+  /** Chunks retrieved by each of the searches a question is split into. */
+  topKPerSearch: number;
   /** Ask Gemini for the companies when matching finds none in a question. */
   companyLlmFallback: boolean;
+}
+
+/**
+ * Merge the searches' results into at most `limit` chunks without duplicates.
+ * Takes every search's best chunk, then every second best, and so on, so the
+ * cap trims all searches evenly instead of dropping the metrics whose facts
+ * happen to be farther from their query. Returns the closest chunks first.
+ */
+function mergeResults(results: RetrievedChunk[][], limit: number): RetrievedChunk[] {
+  const merged = new Map<string, RetrievedChunk>();
+  const depth = Math.max(0, ...results.map((chunks) => chunks.length));
+  for (let rank = 0; rank < depth; rank++) {
+    for (const chunks of results) {
+      const chunk = chunks[rank];
+      if (!chunk) continue;
+      const seen = merged.get(chunk.id);
+      if (seen ? chunk.distance < seen.distance : merged.size < limit) merged.set(chunk.id, chunk);
+    }
+  }
+  return [...merged.values()].sort((a, b) => a.distance - b.distance);
 }
 
 export class RagService {
@@ -98,25 +121,12 @@ export class RagService {
    */
   async answer(question: string, tickers?: readonly string[]): Promise<Answer> {
     const companies = tickers === undefined ? await this.detect(question) : this.resolve(tickers);
-    const embedding = await embed(question);
+    const { chunks, covered } = await this.retrieve(question, companies);
 
-    // One search per company, splitting K between them, so a company with
-    // closer-matching facts can't crowd another out of a comparison.
-    const { topK } = this.options;
-    const perCompany = companies.length > 0 ? Math.ceil(topK / companies.length) : topK;
-    const results = await (companies.length > 0
-      ? Promise.all(
-          companies.map((company) =>
-            this.store.querySimilar(embedding, perCompany, company.tickers),
-          ),
-        )
-      : Promise.all([this.store.querySimilar(embedding, topK)]));
-    const chunks = results.flat().sort((a, b) => a.distance - b.distance);
-
-    const searched: SearchedCompany[] = companies.map((company, i) => ({
+    const searched: SearchedCompany[] = companies.map((company) => ({
       ticker: company.tickers[0] ?? company.name,
       name: company.name,
-      hasFacts: (results[i]?.length ?? 0) > 0,
+      hasFacts: covered.has(company.key),
     }));
     const missing = companies.filter((_, i) => !searched[i]?.hasFacts);
 
@@ -147,6 +157,46 @@ export class RagService {
       })),
       companies: searched,
     };
+  }
+
+  /**
+   * Run one small search per company and metric the question asks about, and
+   * merge the results. `covered` holds the keys of the companies with facts.
+   */
+  private async retrieve(
+    question: string,
+    companies: Company[],
+  ): Promise<{ chunks: RetrievedChunk[]; covered: Set<string> }> {
+    const { topK, topKPerSearch } = this.options;
+    const searches = await splitIntoSearches(question, companies, this.llm);
+    // A search of every company needs more than a few chunks to compare them, so
+    // those searches share the whole total instead.
+    const unfilteredK = Math.max(topKPerSearch, Math.ceil(topK / Math.max(searches.length, 1)));
+    const planned: Array<Search & { k: number }> = searches.map((search) => ({
+      ...search,
+      k: Math.min(search.company ? topKPerSearch : unfilteredK, topK),
+    }));
+
+    // Search with the question itself for any company the split left out, and
+    // for everything if there was no split. One vector has to match all the
+    // metrics then, so it gets a larger K: an equal share of the total.
+    const wholeQuestionK = Math.ceil(topK / Math.max(companies.length, 1));
+    const targets: Array<Company | null> = companies.length > 0 ? companies : [null];
+    for (const company of targets) {
+      if (searches.some((search) => search.company?.key === company?.key)) continue;
+      planned.push({ query: question, company, k: wholeQuestionK });
+    }
+
+    const results = await Promise.all(
+      planned.map(async ({ query, company, k }) =>
+        this.store.querySimilar(await embed(query), k, company?.tickers),
+      ),
+    );
+    const covered = new Set<string>();
+    planned.forEach(({ company }, i) => {
+      if (company && results[i]?.length) covered.add(company.key);
+    });
+    return { chunks: mergeResults(results, topK), covered };
   }
 
   /**

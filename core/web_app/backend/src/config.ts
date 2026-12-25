@@ -49,7 +49,10 @@ export interface Config {
     port: number;
     collection: string;
   };
+  /** The most chunks passed to Gemini per question. */
   retrievalTopK: number;
+  /** Chunks retrieved by each search a question is split into. */
+  retrievalTopKPerSearch: number;
   /** Ask Gemini for the companies when matching finds none in a question. */
   companyLlmFallback: boolean;
   gemini: {
@@ -77,6 +80,7 @@ export function loadConfig(): Config {
       collection: optional("CHROMA_COLLECTION", "financial_chunks"),
     },
     retrievalTopK: positiveInt("RETRIEVAL_TOP_K", 70),
+    retrievalTopKPerSearch: positiveInt("RETRIEVAL_TOP_K_PER_SEARCH", 10),
     companyLlmFallback: boolean("COMPANY_LLM_FALLBACK", true),
     gemini: {
       apiKey: required("GEMINI_API_KEY"),

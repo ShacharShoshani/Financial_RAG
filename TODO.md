@@ -5,7 +5,7 @@ A to-do list for improving the RAG assistant's answers, in priority order. Each 
 Two failure modes showed up in testing:
 
 - **Missing data.** "What was Apple's revenue?" got "the excerpts do not contain this information". Apple isn't in the collection, because its last filing is older than the 30-day lookback window. The closest match retrieved was AppSoft Technologies (ASFT).
-- **Missed retrieval.** A question asking for five NVIDIA metrics got four of them. The two quarterly R&D facts ranked 65th and 67th, outside the 40 excerpts sent to Gemini.
+- **Missed retrieval.** A question asking for five NVIDIA metrics got four of them. The two quarterly R&D facts ranked 65th and 67th, outside the 40 excerpts sent to Gemini. **Fixed:** Gemini now splits each question into one search per company and metric, worded like the stored facts. The same kind of question gets all five metrics with K=10 per search. See "Question splitting" in the backend setup guide.
 
 The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing deadline, so every company that files on schedule has its latest report stored. A run stores 5,121 of 6,971 companies and 1.73 million facts, about 5.8× the 30-day collection, including Apple's 461 facts from its 10-K filed 2026-11-03. It takes about 2 h 07 m, and Chroma uses about 4 GB of RAM and 8.2 GB of disk. With that collection, a third failure mode appeared:
 
@@ -13,20 +13,9 @@ The default lookback window is now 100 days, a quarter plus the 10-Q/10-K filing
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Split multi-part questions into one search per metric
+## 1. Try a stronger model on the free tier
 
-**Why:** The question is embedded as one vector, so a question about five metrics matches none of them strongly. Searching "NVIDIA research and development expense for the quarter" on its own ranked the R&D facts 1st and 2nd, against 65th and 67th for the full question. This fixes the cause of missed retrieval, after which K can go back down from 70, the value that catches the R&D facts with one search.
-
-- [ ] In `core/web_app/backend/src/services/rag.ts`, ask Gemini to break the question into short searches (company + metric + period), as structured JSON output.
-- [ ] Embed and search each one with a small K (about 10), merge the results, remove duplicate IDs, and cap the total.
-- [ ] Use the same grounding prompt for the merged facts.
-- [ ] Keep in mind this costs one extra Gemini request per question, which counts against the free tier's daily request limit.
-
-**Done when:** the NVIDIA test question gets all five metrics with K=10 per search.
-
-## 2. Try a stronger model on the free tier
-
-**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 4, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
+**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 3, long narrative passages. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
 - [ ] Before testing, raise `ATTEMPT_TIMEOUT_MS` in `core/web_app/backend/src/services/llm.ts` (currently 30 s), because stronger models think longer before answering.
 - [ ] Set `GEMINI_MODEL_NAME=gemini-4-hydrogen` and recreate the backend container.
@@ -36,9 +25,9 @@ When the facts reached it, the model answered correctly: every number, citation 
 
 **Done when:** you've decided, from side-by-side answers, which model is the default.
 
-## 3. Move storage to Chroma Cloud
+## 2. Move storage to Chroma Cloud
 
-**Why:** Local Chroma holds the whole HNSW index in RAM: about 4 GB at rest with the 100-day collection, and nearly double that while ingesting. Narrative text (item 4) adds an estimated 500,000 chunks, bringing that to about 5 GB at rest and 10–12 GB at peak. Chroma Cloud takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
+**Why:** Local Chroma holds the whole HNSW index in RAM: about 4 GB at rest with the 100-day collection, and nearly double that while ingesting. Narrative text (item 3) adds an estimated 500,000 chunks, bringing that to about 5 GB at rest and 10–12 GB at peak. Chroma Cloud takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
 
 Published limits and estimates to plan with:
 
@@ -59,7 +48,7 @@ Steps:
 
 **Done when:** the backend answers the NVIDIA test question from Chroma Cloud with all five metrics, and a full 100-day ingestion has completed into it with a known cost.
 
-## 4. Ingest narrative text from filings
+## 3. Ingest narrative text from filings
 
 **Why:** The collection holds only numbers, so the assistant can answer "what was revenue" but never "why did revenue grow", "what risks does the company report" or "what did it announce this week". This step adds new kinds of questions rather than fixing current failures, and it's the most work.
 
@@ -112,6 +101,6 @@ Supporting a new form then means adding an item-map entry, not a new class. A ne
 ## Smaller follow-ups
 
 - [ ] **Speed up Chroma writes.** Storing took 64% of the 100-day run: 353 chunks/s, against 1,029 chunks/s for embedding. Try larger upsert batches, and measure the change with the worker's throughput summary.
-- [ ] **Add a distance cut-off.** Drop excerpts farther than a threshold instead of always sending K. In testing, useful NVIDIA facts were at 0.23–0.49 and the off-target Apple matches at 0.44–0.49, so calibrate it on more questions first.
+- [ ] **Add a distance cut-off.** Drop excerpts farther than a threshold instead of always sending K. In testing, useful NVIDIA facts were at 0.23–0.49 and the off-target Apple matches at 0.44–0.49, so calibrate it on more questions first. Those distances predate question splitting, whose searches are worded like the facts and match much more closely, so measure them again.
 - [ ] **Log token usage.** Record Gemini's `usageMetadata` (input, output and thinking tokens) for each request, to see the real size of each question instead of estimating it.
 - [ ] **Shorten the citation header.** The `[n] (TICKER, title)` line repeats most of the fact sentence. `[n]` alone would cut about a third of the prompt.

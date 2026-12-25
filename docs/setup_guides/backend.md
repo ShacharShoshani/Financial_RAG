@@ -43,7 +43,8 @@ cp backend/.env.example backend/.env
 | `RATE_LIMIT_MAX` | no | `100` | Requests allowed per client IP per 15 minutes on `/api` routes |
 | `CHROMA_HOST` / `CHROMA_PORT` | no | `localhost` / `8000` | Chroma server address |
 | `CHROMA_COLLECTION` | no | `financial_chunks` | Collection the ingestion worker writes to |
-| `RETRIEVAL_TOP_K` | no | `70` | Number of chunks retrieved and passed to Gemini. When a question names several companies, they share it equally. On the 100-day collection, a question about five metrics for two quarters needed rank 67 to get them all, so lower values can drop facts |
+| `RETRIEVAL_TOP_K_PER_SEARCH` | no | `10` | Number of chunks retrieved by each of the searches a question is split into (see [Question splitting](#question-splitting)) |
+| `RETRIEVAL_TOP_K` | no | `70` | The most chunks passed to Gemini, over all of a question's searches. A question that couldn't be split is searched as a whole with this many chunks, shared equally between the companies it names |
 | `SEC_CONTACT_EMAIL` | no | none | Contact email for the `User-Agent` header SEC requires when the backend downloads its company list. Without it, [company detection](#company-detection) is off and every question searches all companies |
 | `APP_NAME` | no | `FinancialRAGBackend/1.0` | App name for the same `User-Agent` header |
 | `COMPANY_LLM_FALLBACK` | no | `true` | When matching finds no company in a question, ask Gemini for the tickers it names. Costs one extra Gemini request for each such question. `true` or `false` |
@@ -159,6 +160,20 @@ A question matches a company by:
 If matching finds no company, the backend asks Gemini, which knows short names, for the tickers the question names. Gemini answers in JSON that follows a schema, `{"tickers": ["F", "GS"]}`, with an empty list when the question names no specific company. The backend keeps only tickers on SEC's list, so an invented ticker can't narrow the search. If that call fails, the question is searched without a filter. This costs one extra Gemini request for every question that matching finds no company in, including general ones such as "Which companies grew fastest?". Set `COMPANY_LLM_FALLBACK=false` to save that request. The fallback is also skipped until SEC's list has loaded.
 
 Up to 5 companies are detected per question, by either method. A company with several tickers (GOOGL, GOOG) is searched under all of them. When detection misses or picks the wrong company, the chat UI lets the user remove a company or add one, which re-asks the question with the `tickers` field.
+
+### Question splitting
+
+A question about five metrics, embedded as one vector, matches none of them strongly, so some of their facts rank too low to be retrieved. The backend therefore asks Gemini to split each question into one search per company, metric and kind of period, as JSON that follows a schema:
+
+```json
+{ "searches": [{ "company": "NVDA", "metric": "Research and Development Expense", "period": "quarter" }] }
+```
+
+The backend words each search like the stored facts, for example "NVIDIA CORP (NVDA) reported Research and Development Expense for the quarter". That's why Gemini is asked for the metric's XBRL label: a search for "NVIDIA net income for the quarter" ranks other "Income (Loss)" facts above net income itself.
+
+Each search retrieves `RETRIEVAL_TOP_K_PER_SEARCH` chunks of its company. The results are merged without duplicates, and capped at `RETRIEVAL_TOP_K` by taking each search's best chunks in turn, so no metric is crowded out. When a question isn't limited to any company, its searches share `RETRIEVAL_TOP_K` equally instead, because a few chunks are too few to compare companies. At most 30 searches run per question.
+
+This costs one extra Gemini request per question, which counts against the free tier's daily limit. If that request fails, or its result leaves out a company, the backend searches with the whole question instead.
 
 ### `GET /health`
 

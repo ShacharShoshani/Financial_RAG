@@ -16,6 +16,7 @@ export function createApp(config: Config, companies: CompanyDirectory): Express 
   const geminiClient = new GeminiClient(config.gemini);
   const rag = new RagService(vectorStore, geminiClient, companies, {
     topK: config.retrievalTopK,
+    topKPerSearch: config.retrievalTopKPerSearch,
     companyLlmFallback: config.companyLlmFallback,
   });
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { UseChat } from "../messaging";
 import { Composer } from "./Composer";
+import { REPO_URL } from "./links";
 import { MessageBubble } from "./MessageBubble";
 
 export function ChatPage({ chat }: { chat: UseChat }) {
@@ -17,7 +18,12 @@ export function ChatPage({ chat }: { chat: UseChat }) {
       <header className="chat__header">
         <div>
           <h1>Financial RAG</h1>
-          <p>Ask about public companies' financials. Answers cite SEC EDGAR filings.</p>
+          <p>
+            Ask about public companies' financials. Answers cite SEC EDGAR filings.{" "}
+            <a href={REPO_URL} target="_blank" rel="noreferrer">
+              Source code on GitHub
+            </a>
+          </p>
         </div>
         <div className="chat__actions">
           <a className="button button--ghost" href="#/sources">

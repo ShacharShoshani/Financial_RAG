@@ -81,6 +81,11 @@ body {
   font-size: 0.9rem;
 }
 
+.chat__header p a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .chat__messages {
   flex: 1;
   overflow-y: auto;
@@ -508,6 +513,13 @@ a.button {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Side by side, except on phones, where they stack to leave room for the title. */
+@media (min-width: 600px) {
+  .chat__actions {
+    flex-shrink: 0;
+  }
 }
 
 /* ---- data sources page */

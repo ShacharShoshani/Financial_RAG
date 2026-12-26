@@ -101,10 +101,10 @@ The SEC requires a contact email in the `User-Agent` header of every request, so
 
 ### Architecture
 
-- [Vector Storage Options](docs/vector_storage_options/README.md): hosted databases that could replace the local Chroma server, with their prices, estimated monthly cost for this project, regions in or near Israel, and what is still to be confirmed.
+- [Architecture](docs/architecture/README.md): how the worker, backend, frontend and Chroma fit together, the ingestion and question flows, the stored data, design decisions and known limitations.
 
-- [`docs/architecture/`](docs/architecture/): no other documents yet.
+- [Vector Storage Options](docs/vector_storage_options/README.md): hosted databases that could replace the local Chroma server, with their prices, estimated monthly cost for this project, regions in or near Israel, and what is still to be confirmed.
 
 ### API specs
 
-- [`docs/api_specs/`](docs/api_specs/): no documents yet.
+- [API spec](docs/api_specs/README.md): the backend's endpoints, errors and rate limit, with a full [OpenAPI description](docs/api_specs/openapi.yaml).

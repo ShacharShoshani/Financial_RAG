@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ApiError, fetchCatalog, type Catalog, type CoveredCompany } from "../messaging";
 import { safeHref } from "./links";
 
@@ -17,6 +17,52 @@ function formatDate(isoDate: string): string {
 function matches(company: CoveredCompany, query: string): boolean {
   return (
     company.name.toLowerCase().includes(query) || company.ticker.toLowerCase().startsWith(query)
+  );
+}
+
+type SortKey = "ticker" | "name" | "filed" | "records";
+
+interface Sort {
+  key: SortKey;
+  descending: boolean;
+}
+
+const collator = new Intl.Collator("en-US", { numeric: true });
+
+const COLUMNS: {
+  key: SortKey;
+  label: string;
+  compare: (a: CoveredCompany, b: CoveredCompany) => number;
+  /** Start with the newest or largest, which is what people usually look for. */
+  descendingFirst?: boolean;
+  className?: string;
+}[] = [
+  { key: "ticker", label: "Ticker", compare: (a, b) => collator.compare(a.ticker, b.ticker) },
+  { key: "name", label: "Company", compare: (a, b) => collator.compare(a.name, b.name) },
+  {
+    key: "filed",
+    label: "Filed",
+    // By latest filing, then earliest. ISO dates sort correctly as text.
+    compare: (a, b) =>
+      collator.compare(a.lastFiled, b.lastFiled) || collator.compare(a.firstFiled, b.firstFiled),
+    descendingFirst: true,
+  },
+  {
+    key: "records",
+    label: "Records",
+    compare: (a, b) => a.records - b.records,
+    descendingFirst: true,
+    className: "company-table__number",
+  },
+];
+
+function sortCompanies(companies: CoveredCompany[], { key, descending }: Sort): CoveredCompany[] {
+  const compare = COLUMNS.find((column) => column.key === key)?.compare;
+  if (!compare) return companies;
+  const direction = descending ? -1 : 1;
+  // Ties go by name, A to Z, whichever way the column is sorted.
+  return companies.toSorted(
+    (a, b) => direction * compare(a, b) || collator.compare(a.name, b.name),
   );
 }
 
@@ -122,8 +168,10 @@ function CatalogView({ catalog }: { catalog: Catalog }) {
 function CompanyList({ companies }: { companies: CoveredCompany[] }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
+  const sorted = useMemo(() => sortCompanies(companies, sort), [companies, sort]);
   const query = search.trim().toLowerCase();
-  const found = query ? companies.filter((company) => matches(company, query)) : companies;
+  const found = query ? sorted.filter((company) => matches(company, query)) : sorted;
 
   return (
     <section>
@@ -150,12 +198,33 @@ function CompanyList({ companies }: { companies: CoveredCompany[] }) {
           <table>
             <thead>
               <tr>
-                <th scope="col">Ticker</th>
-                <th scope="col">Company</th>
-                <th scope="col">Filed</th>
-                <th scope="col" className="company-table__number">
-                  Records
-                </th>
+                {COLUMNS.map(({ key, label, descendingFirst = false, className }) => {
+                  const active = sort.key === key;
+                  return (
+                    <th
+                      key={key}
+                      scope="col"
+                      className={className}
+                      aria-sort={
+                        active ? (sort.descending ? "descending" : "ascending") : undefined
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="company-table__sort"
+                        onClick={() => {
+                          setSort({ key, descending: active ? !sort.descending : descendingFirst });
+                          setLimit(PAGE_SIZE);
+                        }}
+                      >
+                        {label}
+                        <span className="company-table__arrow" aria-hidden="true">
+                          {active ? (sort.descending ? "▼" : "▲") : "↕"}
+                        </span>
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>

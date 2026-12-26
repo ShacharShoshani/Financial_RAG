@@ -631,3 +631,27 @@ a.button {
 .company-table .company-table__number {
   text-align: right;
 }
+
+.company-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.company-table__sort:hover,
+.company-table th[aria-sort] {
+  color: var(--text);
+}
+
+/* A fixed width, so columns don't shift when the arrow changes. */
+.company-table__arrow {
+  width: 1em;
+  font-size: 0.75em;
+  text-align: center;
+}

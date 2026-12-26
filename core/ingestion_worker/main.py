@@ -43,6 +43,13 @@ from utils import (
     total_memory_bytes,
 )
 from stores import (
+    IngestionManifest,
+    chunk_fingerprint,
+    chunk_id,
+    collection_state,
+    compare_fingerprints,
+    delete_chunks,
+    existing_chunk_ids,
     fetch_stored_chunk,
     payload_size_bytes,
     query_similar_chunks,
@@ -311,18 +318,40 @@ def main():
         with timer.step("Measure disk"):
             disk_bytes_before = directory_size_bytes(chroma_data_dir)
 
-        totals = {"documents": 0, "tokens": 0, "chunks": 0, "payload": 0}
+        # Chunks the collection already holds unchanged are not embedded or stored again.
+        collection_id, stored_count = collection_state()
+        manifest = IngestionManifest.for_collection(collection_id)
+        recorded_count = manifest.count()
+        print_detail("Manifest", f"{recorded_count:,} chunks recorded as stored")
+        # The collection lost chunks the manifest lists (for example, a restored
+        # backup), so check each company's chunks instead of trusting the manifest.
+        verify_manifest = stored_count < recorded_count
+        if verify_manifest:
+            print(
+                f"⚠️  The collection holds only {stored_count:,} chunks. Checking which are "
+                "missing, to store them again"
+            )
+        prune = os.getenv("PRUNE_STALE_CHUNKS", "").strip().lower() in {"1", "true", "yes"}
+
+        totals = {
+            "documents": 0,
+            "tokens": 0,
+            "chunks": 0,
+            "payload": 0,
+            "new": 0,
+            "changed": 0,
+            "unchanged": 0,
+            "stale": 0,
+            "deleted": 0,
+        }
         ingested: list[Company] = []
         skipped: list[str] = []
-        first: EmbeddingContext | None = None
-        stored_count = 0
+        first_id: str | None = None
 
         for company in tqdm(companies, desc="  Companies", unit="co"):
             try:
                 with timer.step("Fetch and parse"):
                     documents = fetcher.fetch(ticker=company.ticker, cik=company.cik)
-                if not documents:
-                    continue
 
                 with timer.step("Tokenize and chunk"):
                     tokenized_contexts = [tokenize(nlp, doc) for doc in documents]
@@ -336,44 +365,97 @@ def main():
                             overlap_subwords=CHUNK_OVERLAP_SUBWORDS,
                         )
                     ]
-                with timer.step("Embed"):
-                    embeddings = embedding_model.encode(
-                        [chunk.text for _, chunk in chunked], batch_size=EMBEDDING_BATCH_SIZE
-                    )
-                    embedding_contexts = [
-                        EmbeddingContext(
-                            tokenized_context=tc, chunk=chunk, embedding=embedding.tolist()
+
+                with timer.step("Compare"):
+                    known = manifest.fingerprints(company.ticker)
+                    if verify_manifest and known:
+                        missing = known.keys() - existing_chunk_ids(list(known))
+                        manifest.forget(company.ticker, missing)
+                        known = {i: f for i, f in known.items() if i not in missing}
+                    current = {
+                        chunk_id(tc.document, chunk): chunk_fingerprint(
+                            tc.document, chunk, EMBEDDING_MODEL_NAME
                         )
-                        for (tc, chunk), embedding in zip(chunked, embeddings)
+                        for tc, chunk in chunked
+                    }
+                    new, changed, stale = compare_fingerprints(known, current)
+                    pending = new | changed
+                    to_store = [
+                        (tc, chunk)
+                        for tc, chunk in chunked
+                        if chunk_id(tc.document, chunk) in pending
                     ]
 
-                with timer.step("Store"):
-                    stored_count = store_embeddings(embedding_contexts)
+                embedding_contexts: list[EmbeddingContext] = []
+                if to_store:
+                    with timer.step("Embed"):
+                        embeddings = embedding_model.encode(
+                            [chunk.text for _, chunk in to_store], batch_size=EMBEDDING_BATCH_SIZE
+                        )
+                        embedding_contexts = [
+                            EmbeddingContext(
+                                tokenized_context=tc, chunk=chunk, embedding=embedding.tolist()
+                            )
+                            for (tc, chunk), embedding in zip(to_store, embeddings)
+                        ]
+
+                    with timer.step("Store"):
+                        store_embeddings(embedding_contexts)
+                        # Only now are they stored, so a failure above is retried next run.
+                        manifest.record(company.ticker, pending)
+                    # Counted here, so they're reported even if pruning fails below.
+                    totals["new"] += len(new)
+                    totals["changed"] += len(changed)
+                    totals["chunks"] += len(embedding_contexts)
+                    totals["payload"] += payload_size_bytes(embedding_contexts)
+
+                if prune and stale:
+                    with timer.step("Prune"):
+                        delete_chunks(stale)
+                        manifest.forget(company.ticker, stale)
+                    totals["deleted"] += len(stale)
             except Exception as e:
                 skipped.append(company.ticker)
                 tqdm.write(f"    ⚠️  {company.ticker}: skipped ({e})")
                 continue
 
-            if first is None:
-                first = embedding_contexts[0]
+            totals["stale"] += len(stale)
+            if not documents:
+                continue
+            if first_id is None:
+                first_id = next(iter(current))
             ingested.append(company)
             totals["documents"] += len(documents)
             totals["tokens"] += sum(len(tc.tokens) for tc in tokenized_contexts)
-            totals["chunks"] += len(embedding_contexts)
-            totals["payload"] += payload_size_bytes(embedding_contexts)
+            totals["unchanged"] += len(current) - len(pending)
 
-        if first is None:
+        manifest.close()
+        _, stored_count = collection_state()
+
+        # Printed before the early exit below: a run that finds no facts can still delete chunks.
+        print_detail(
+            "Records",
+            f"{totals['new']:,} new, {totals['changed']:,} changed, "
+            f"{totals['deleted']:,} deleted, {totals['unchanged']:,} unchanged",
+        )
+        if totals["stale"] and not prune:
+            print(
+                f"  {totals['stale']:,} stale chunks, outside this run's window: "
+                "kept (set PRUNE_STALE_CHUNKS=true to delete them)"
+            )
+
+        if first_id is None:
             print(f"❌ No facts were filed since {filed_since}; nothing was stored.")
             sys.exit(1)
 
         print(
             f"✅ Ingested {len(ingested):,} companies: {totals['documents']:,} documents, "
-            f"{totals['tokens']:,} tokens, {totals['chunks']:,} chunks"
+            f"{totals['tokens']:,} tokens, {totals['chunks']:,} chunks stored"
         )
         if skipped:
             print(f"⚠️  Skipped {len(skipped)} companies after errors: {', '.join(skipped[:20])}")
 
-        sample = fetch_stored_chunk(first)
+        sample = fetch_stored_chunk(first_id)
         if sample is None:
             print("❌ Read-back check: sample chunk was not found in the vector store")
         else:

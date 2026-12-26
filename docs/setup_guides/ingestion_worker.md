@@ -76,6 +76,7 @@ cp .env.example .env
 | `CHROMA_DATA_DIR` | no | Chroma's data directory on this machine. The worker measures it to report how much disk the run added. Defaults to the repository's `data/chroma_db/`, the folder `docker-compose.yml` mounts. If the folder doesn't exist (for example, Chroma runs on another host), disk usage isn't reported |
 | `DATA_LOOKBACK_QUARTERS` | no | How far back to ingest: the current calendar quarter so far, plus this many full quarters before it. Only facts whose latest filing was filed in this window are stored, for every company with a ticker. Defaults to `1`. Must be a whole number, `0` (the current quarter only) or more |
 | `DATA_LOOKBACK_DAYS` | no | The same window in days, for example for a short test run. When set, it overrides `DATA_LOOKBACK_QUARTERS`. Must be a positive whole number. Unset by default |
+| `PRUNE_STALE_CHUNKS` | no | Set to `true` to delete chunks an earlier run stored that are no longer in the source or the lookback window. Defaults to `false`. See [Skipping unchanged chunks](#skipping-unchanged-chunks) before turning it on |
 | `HF_TOKEN` | no | Hugging Face token used to download the embedding model. Without it, downloads work but are rate-limited |
 | `GEMINI_API_KEY` | for the answer stage | Gemini API key used to generate the final answer. If it's missing or invalid, the worker skips the answer and still finishes the other stages |
 | `GEMINI_MODEL_NAME` | no | Gemini model used to generate the answer. Defaults to `gemini-3.5-flash-lite` |
@@ -145,13 +146,13 @@ uv run python main.py
 The Chroma server must be running (see [Start the Chroma server](#4-start-the-chroma-server)). The worker prints its progress as six numbered stages:
 
 1. **Select companies**: lists every company that has both a ticker in the SEC's [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) and a Company Facts file. A company with several share classes (such as GOOGL and GOOG) is ingested once, under its first ticker. Filers without a ticker are skipped.
-2. **Ingest**: for one company at a time, reads its facts filed in the lookback window (see `DATA_LOOKBACK_QUARTERS`), tokenizes them with spaCy, splits them into overlapping chunks, embeds them with sentence-transformers (`all-MiniLM-L6-v2`) and upserts them into Chroma. Companies with no facts in the window are skipped, and a company that fails is reported and skipped. Afterwards the worker reads one chunk back as a check.
+2. **Ingest**: for one company at a time, reads its facts filed in the lookback window (see `DATA_LOOKBACK_QUARTERS`), tokenizes them with spaCy, splits them into overlapping chunks, embeds the new and changed ones with sentence-transformers (`all-MiniLM-L6-v2`) and upserts them into Chroma. Chunks already stored unchanged are skipped (see [Skipping unchanged chunks](#skipping-unchanged-chunks)). Companies with no facts in the window are skipped, and a company that fails is reported and skipped. Afterwards the worker reads one chunk back as a check.
 3. **Storage volume**: reports, in GB and MB, the data written to Chroma (record IDs, float32 vectors, text and metadata) and how much Chroma's data directory grew on disk, which also counts its indexes. See `CHROMA_DATA_DIR`.
 4. **Ingestion summary**: reports the data you need to size hardware for larger runs:
    - **Companies**: how many companies were ingested, how many had no facts in the window, how many failed, and the first 10 ingested, with their tickers and CIKs.
    - **Dataset**: whether the bulk dataset was downloaded, extracted or reused this run, the archive size, the download time and average speed, the extraction time, the extracted size and file count, and the total disk the dataset needs. These show the network speed and disk a new machine needs for the first run.
    - **Network**: the network interface the run's internet traffic went through (for example `en0 (Wi-Fi)`), its link speed when the OS reports it (macOS doesn't for Wi-Fi), and the data received and sent through it during ingestion. These two totals count every program on the machine, including the embedding model's download from Hugging Face on a first run. Below them, each download the pipeline made (the dataset archive and the ticker map) is listed with its size, time, average speed and latency, which is the time until the SEC server starts responding. Loopback and Docker interfaces are left out, so traffic to a local Chroma server isn't counted.
-   - **Time**: total ingestion time, split by step (downloading and extracting the dataset, loading models, fetching and parsing, tokenizing and chunking, embedding, storing, measuring disk). The step with the largest share limits speed. Embedding speeds up most with a GPU. Storing depends on the Chroma server's CPU and disk, and fetching on disk reads.
+   - **Time**: total ingestion time, split by step (downloading and extracting the dataset, loading models, fetching and parsing, tokenizing and chunking, comparing with the manifest, embedding, storing, pruning, measuring disk). The step with the largest share limits speed. Embedding speeds up most with a GPU. Storing depends on the Chroma server's CPU and disk, and fetching on disk reads.
    - **Throughput**: chunks per second overall and for embedding and storing alone. Divide the number of chunks you plan to store by these rates to estimate the run time on this machine.
    - **Machine**: OS, CPU architecture and cores, the embedding device (`cpu`, `mps` or `cuda`) and the worker's peak memory against the machine's total. Peak memory covers only the worker process, not the Chroma container (see `docker stats chroma`).
 5. **Retrieve**: embeds `USER_QUESTION` with the same model and fetches the `RETRIEVAL_TOP_K` (70) nearest chunks of the companies in `USER_QUESTION_TICKERS` (Apple's `AAPL`), with their cosine distances. Without that filter, other companies' facts crowd Apple's out of the results.
@@ -159,7 +160,29 @@ The Chroma server must be running (see [Start the Chroma server](#4-start-the-ch
 
 To ask a different question, change `USER_QUESTION` in `main.py`, and set `USER_QUESTION_TICKERS` to the tickers it names, or to `[]` to search every company.
 
-Each chunk's ID is derived from its document and position, so running the worker again overwrites existing chunks instead of duplicating them. Shortening the lookback window, or moving into a new quarter, doesn't remove chunks an earlier run stored.
+### Skipping unchanged chunks
+
+Each chunk's ID is derived from its document and position, so running the worker again never duplicates chunks. It also skips the ones already stored, so an interrupted run continues where it stopped, at the first company it hadn't finished.
+
+The worker keeps a list of what it stored, the manifest, in `.data/manifests/`: one SQLite file per Chroma collection, named after the collection's ID. It holds each chunk's ID and a fingerprint, which is a hash of the text, metadata and embedding model name. For each company, the worker compares the source with the manifest:
+
+| Chunk | What the worker does |
+|---|---|
+| Not in the manifest | Embeds and stores it |
+| Fingerprint changed (for example, a restated value) | Embeds it and overwrites the stored one |
+| Fingerprint unchanged | Skips it |
+| In the manifest, but no longer in the source or the lookback window | Keeps it, or deletes it when `PRUNE_STALE_CHUNKS=true` |
+
+After the last company, the worker prints how many chunks were new, changed, deleted and unchanged, on a line starting with `Records:`. Without `PRUNE_STALE_CHUNKS=true`, nothing is deleted, and it reports how many stale chunks it kept.
+
+Good to know:
+
+- **The first run with a manifest stores everything once**, even if the collection already holds the data, because the manifest starts empty.
+- **Pruning follows the current window.** With `PRUNE_STALE_CHUNKS=true`, a short test such as `DATA_LOOKBACK_DAYS=7` deletes nearly everything a longer window stored. It never deletes chunks that aren't in the manifest, such as those stored before the manifest existed, or those of companies the SEC no longer lists.
+- **The filing date isn't part of the fingerprint.** A new filing that repeats an earlier figure doesn't cause it to be stored again, so `publish_ts` in Chroma is the filing date from when the value was last stored.
+- **A recreated collection starts with an empty manifest**, because it has a new ID. If the collection holds fewer chunks than the manifest lists, the worker checks each company's chunks and stores the missing ones again.
+- **To store everything again**, delete the collection's file in `.data/manifests/`.
+- **New filings need a fresh dataset.** The worker reuses the extracted SEC files, so a re-run finds nothing new until you download them again (see the end of this section).
 
 The lookback window sets how much data a run stores. It counts calendar quarters by filing date, not the fiscal periods the filings report on. The default is the current quarter so far plus the full quarter before it, so nearly every company that files on schedule has its latest report stored. For example, a run on 2026-12-25 stores facts filed since 2026-07-01. The window grows from about 90 days at the start of a quarter to about 180 at the end, then moves forward one quarter.
 
@@ -204,13 +227,13 @@ Commit both `pyproject.toml` and `uv.lock` after changing dependencies.
 core/ingestion_worker/
 ├── .python-version     # pinned Python version
 ├── .env.example        # template for .env (copy it and fill in your values)
-├── .data/              # downloaded datasets (gitignored)
+├── .data/              # downloaded datasets and ingestion manifests (gitignored)
 ├── main.py             # entry point: runs the pipeline from fetching to answer generation
 ├── pyproject.toml      # project metadata and dependencies
 ├── uv.lock             # locked dependency versions (commit this)
 ├── schemas/            # Pydantic models (e.g. FinancialDocument)
 ├── sources/            # data source connectors
-├── stores/             # vector database persistence (Chroma)
+├── stores/             # vector database persistence (Chroma) and the ingestion manifest
 ├── utils/              # helpers such as chunking
 └── tests/              # pytest test suite
 ```

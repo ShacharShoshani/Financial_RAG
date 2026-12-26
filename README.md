@@ -23,6 +23,7 @@ The ingestion worker is a Python service (managed with [uv](https://docs.astral.
 - **`chunk_tokenized_context`** ([`utils/chunking.py`](core/ingestion_worker/utils/chunking.py)) splits a tokenized document into overlapping chunks. Chunk size is measured in the embedding model's subword tokens.
 - **Vector store** ([`stores/chroma.py`](core/ingestion_worker/stores/chroma.py)): `store_embeddings` upserts chunks into Chroma, `fetch_stored_chunk` reads one back, and `query_similar_chunks` returns the chunks nearest to a query embedding, each with its cosine distance.
 - **`IngestionManifest`** ([`stores/manifest.py`](core/ingestion_worker/stores/manifest.py)) records which chunks are stored, in a local SQLite file, so a re-run embeds and stores only new or changed ones.
+- **Catalog** ([`stores/catalog.py`](core/ingestion_worker/stores/catalog.py)) records each source, and each company's record count and filing dates, in a small Chroma collection of its own. The frontend's data sources page shows it.
 
 ### Backend
 
@@ -32,10 +33,11 @@ The backend is an Express 5 API written in TypeScript, in the `@financial-rag/ba
 - **`RagService`** ([`services/rag.ts`](core/web_app/backend/src/services/rag.ts)) runs split → embed → retrieve → merge → generate and returns the answer with its numbered sources and the companies it searched.
 - **`CompanyDirectory`** ([`services/companyDirectory.ts`](core/web_app/backend/src/services/companyDirectory.ts)) downloads SEC's ticker list on startup, and **`detectCompanies`** ([`services/companyDetection.ts`](core/web_app/backend/src/services/companyDetection.ts)) matches a prompt's tickers and company names against it. If that finds none, **`extractCompaniesWithLlm`** ([`services/companyExtraction.ts`](core/web_app/backend/src/services/companyExtraction.ts)) asks Gemini for the tickers as schema-checked JSON, which catches short names like "Ford". Set `SEC_CONTACT_EMAIL` in the backend's `.env` to turn this on.
 - **`splitIntoSearches`** ([`services/questionSearches.ts`](core/web_app/backend/src/services/questionSearches.ts)) asks Gemini for a question's searches as schema-checked JSON and words them like the stored facts, so a question about several metrics retrieves the facts for each one.
+- **`CatalogStore`** ([`services/catalog.ts`](core/web_app/backend/src/services/catalog.ts)) reads the worker's catalog for `GET /api/sources`, which describes the stored sources, companies and filing dates.
 
 ### Frontend
 
-The frontend is a React + TypeScript chat page built with Vite, in the `@financial-rag/frontend` package of the same workspace. It sends each prompt to `POST /api/ask` with the Fetch API and shows the answer with its cited sources, and the searched companies as chips that can be removed or added to re-ask the question. Messages are kept in the browser's `localStorage` for now.
+The frontend is a React + TypeScript chat page built with Vite, in the `@financial-rag/frontend` package of the same workspace. It sends each prompt to `POST /api/ask` with the Fetch API and shows the answer with its cited sources, and the searched companies as chips that can be removed or added to re-ask the question. Messages are kept in the browser's `localStorage` for now. A second page, **Data sources**, lists the sources, the range of filing dates and the covered companies, with a search box.
 
 - **Messaging module** ([`src/messaging/`](core/web_app/frontend/src/messaging/)) owns all backend calls (`api.ts`) and message storage (`storage.ts`, behind a `MessageStore` interface). The `useChat` hook connects the two to the UI.
 - The app calls `/api` on its own origin: the Vite dev server forwards it to the backend in development, and nginx does in Docker, so no CORS setup is needed.

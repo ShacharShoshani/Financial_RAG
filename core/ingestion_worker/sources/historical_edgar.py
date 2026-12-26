@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional
 from tqdm import tqdm
 
 from sources.base import BaseFetcher
+from schemas.catalog import SourceInfo
 from schemas.company import Company
 from schemas.dataset_stats import DatasetStats
 from schemas.network_transfer import NetworkTransfer
@@ -34,6 +35,18 @@ class HistoricalEdgarFetcher(BaseFetcher):
     Downloads, extracts, and parses the SEC EDGAR bulk historical dataset (companyfacts.zip).
     Designed to run once to bootstrap the local vector database.
     """
+
+    info = SourceInfo(
+        id="edgar_company_facts",
+        name="SEC EDGAR Company Facts",
+        # The SEC's page about this data, rather than the 1 GB archive itself.
+        url="https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
+        description=(
+            "Financial figures that public companies report to the U.S. Securities and "
+            "Exchange Commission, such as revenue, net income and assets, taken from "
+            "filings like the annual 10-K and quarterly 10-Q reports."
+        ),
+    )
 
     def __init__(
         self,

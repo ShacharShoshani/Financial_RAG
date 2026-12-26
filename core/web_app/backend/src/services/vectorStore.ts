@@ -1,13 +1,6 @@
-import {
-  ChromaClient,
-  ChromaConnectionError,
-  ChromaNotFoundError,
-  type Collection,
-  type Metadata,
-  type Where,
-} from "chromadb";
+import { ChromaClient, type Collection, type Metadata, type Where } from "chromadb";
 import type { Config } from "../config.js";
-import { HttpError } from "../middleware/errors.js";
+import { chromaHttpError } from "./chromaErrors.js";
 
 export interface RetrievedChunk {
   id: string;
@@ -47,7 +40,7 @@ export class VectorStore {
         ...(where && { where }),
       });
     } catch (err) {
-      throw this.toHttpError(err);
+      throw chromaHttpError(err, this.config.collection);
     }
 
     // Chroma returns one result list per query embedding; we sent just one.
@@ -62,23 +55,6 @@ export class VectorStore {
       metadata: { ...metadatas[i] },
       distance: distances[i] ?? Number.NaN,
     }));
-  }
-
-  /** Turn a failed Chroma call into an error with a status and a message safe for the client. */
-  private toHttpError(err: unknown): HttpError {
-    if (err instanceof ChromaConnectionError) {
-      return new HttpError(503, "The vector database is unavailable. Try again later.", {
-        cause: err,
-      });
-    }
-    if (err instanceof ChromaNotFoundError) {
-      return new HttpError(
-        503,
-        `The collection "${this.config.collection}" doesn't exist yet. Run the ingestion worker first.`,
-        { cause: err },
-      );
-    }
-    return new HttpError(502, "The vector database query failed.", { cause: err });
   }
 
   private getCollection(): Promise<Collection> {

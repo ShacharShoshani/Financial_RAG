@@ -184,6 +184,13 @@ Good to know:
 - **To store everything again**, delete the collection's file in `.data/manifests/`.
 - **New filings need a fresh dataset.** The worker reuses the extracted SEC files, so a re-run finds nothing new until you download them again (see the end of this section).
 
+### Catalog for the data sources page
+
+As each company is stored, the worker records its name, ticker, number of records and range of filing dates in a second Chroma collection, named `CHROMA_COLLECTION` plus `_catalog`. It also stores each source's name, link and description, which come from the `info` attribute of its fetcher. The frontend's data sources page shows this catalog.
+
+- **To fill it for data you already have**, run the worker once. Unchanged chunks aren't embedded again. Companies whose stored facts are all older than the lookback window aren't added.
+- **Without pruning**, a company's date range only widens, because its older records are kept. With `PRUNE_STALE_CHUNKS=true`, it follows the current window, and companies with nothing in it are removed.
+
 The lookback window sets how much data a run stores. It counts calendar quarters by filing date, not the fiscal periods the filings report on. The default is the current quarter so far plus the full quarter before it, so nearly every company that files on schedule has its latest report stored. For example, a run on 2026-12-25 stores facts filed since 2026-07-01. The window grows from about 90 days at the start of a quarter to about 180 at the end, then moves forward one quarter.
 
 For scale, a 100-day window measured in 2026 stored about 1.7 million facts from about 5,000 companies: the run took about two hours and Chroma needed about 4 GB of memory. Expect more than that later in a quarter. A year or more (`DATA_LOOKBACK_QUARTERS=4`) covers several million facts from several thousand companies: embedding them can take hours, and Chroma keeps its search index in memory, so a year's vectors need over 8 GB of memory for the Chroma container. Make sure Docker allows the container that much memory before you ingest a long window. Watch `docker stats chroma` during a run to see how much memory your window needs. To check your setup quickly, use a shorter window, such as `DATA_LOOKBACK_DAYS=7`.

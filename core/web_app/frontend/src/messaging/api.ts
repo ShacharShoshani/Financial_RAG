@@ -1,4 +1,4 @@
-import type { AskResponse } from "./types";
+import type { AskResponse, Catalog } from "./types";
 
 /**
  * Origin of the backend API. Empty by default, so requests go to the page's
@@ -62,19 +62,11 @@ export interface AskOptions {
   signal?: AbortSignal;
 }
 
-/** Send a prompt to `POST /api/ask` and return the grounded answer. */
-export async function askBackend(
-  prompt: string,
-  { tickers, signal }: AskOptions = {},
-): Promise<AskResponse> {
+/** Send a request and return the parsed JSON body, turning every failure into an `ApiError`. */
+async function requestJson(path: string, init: RequestInit): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/api/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(tickers === undefined ? { prompt } : { prompt, tickers }),
-      signal: signal ?? null,
-    });
+    response = await fetch(`${API_BASE_URL}${path}`, init);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(
@@ -85,10 +77,45 @@ export async function askBackend(
   if (!response.ok) {
     throw new ApiError(await readErrorMessage(response), response.status);
   }
+  return response.json().catch(() => null);
+}
 
-  const body: unknown = await response.json().catch(() => null);
-  if (!isAskResponse(body)) {
-    throw new ApiError("The backend returned an unexpected response.", response.status);
-  }
+/** Send a prompt to `POST /api/ask` and return the grounded answer. */
+export async function askBackend(
+  prompt: string,
+  { tickers, signal }: AskOptions = {},
+): Promise<AskResponse> {
+  const body = await requestJson("/api/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(tickers === undefined ? { prompt } : { prompt, tickers }),
+    signal: signal ?? null,
+  });
+  if (!isAskResponse(body)) throw new ApiError("The backend returned an unexpected response.");
+  return body;
+}
+
+function isCatalog(value: unknown): value is Catalog {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "sources" in value &&
+    Array.isArray(value.sources) &&
+    "companies" in value &&
+    Array.isArray(value.companies) &&
+    "records" in value &&
+    typeof value.records === "number" &&
+    "firstFiled" in value &&
+    "lastFiled" in value
+  );
+}
+
+/** Get what the stored data covers from `GET /api/sources`. */
+export async function fetchCatalog(signal?: AbortSignal): Promise<Catalog> {
+  const body = await requestJson("/api/sources", {
+    headers: { Accept: "application/json" },
+    signal: signal ?? null,
+  });
+  if (!isCatalog(body)) throw new ApiError("The backend returned an unexpected response.");
   return body;
 }

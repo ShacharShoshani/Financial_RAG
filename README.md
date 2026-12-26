@@ -22,6 +22,7 @@ The ingestion worker is a Python service (managed with [uv](https://docs.astral.
 - **`FinancialDocument`** ([`schemas/document.py`](core/ingestion_worker/schemas/document.py)) is the Pydantic model every fetcher returns: a stable `document_id`, a title, the text content, an optional description, the ticker, document type, publish date, publisher, and source URL.
 - **`chunk_tokenized_context`** ([`utils/chunking.py`](core/ingestion_worker/utils/chunking.py)) splits a tokenized document into overlapping chunks. Chunk size is measured in the embedding model's subword tokens.
 - **Vector store** ([`stores/chroma.py`](core/ingestion_worker/stores/chroma.py)): `store_embeddings` upserts chunks into Chroma, `fetch_stored_chunk` reads one back, and `query_similar_chunks` returns the chunks nearest to a query embedding, each with its cosine distance.
+- **`IngestionManifest`** ([`stores/manifest.py`](core/ingestion_worker/stores/manifest.py)) records which chunks are stored, in a local SQLite file, so a re-run embeds and stores only new or changed ones.
 
 ### Backend
 

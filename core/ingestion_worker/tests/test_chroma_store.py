@@ -8,6 +8,7 @@ from stores import chroma
 
 class FakeCollection:
     def __init__(self):
+        self.id = "11111111-2222-3333-4444-555555555555"
         self.points: dict[str, dict] = {}
         self.upsert_calls = 0
         self.last_where: dict | None = None
@@ -38,6 +39,10 @@ class FakeCollection:
             "embeddings": [[self.points[i]["embedding"] for i in ids]],
             "distances": [[distance for distance, _ in scored]],
         }
+
+    def delete(self, *, ids):
+        for id_ in ids:
+            self.points.pop(id_, None)
 
     def get(self, *, ids, include):
         found = [i for i in ids if i in self.points]
@@ -148,7 +153,7 @@ def test_fetch_stored_chunk_returns_stored_record(fake_client):
     context = make_context()
     chroma.store_embeddings([context])
 
-    record = chroma.fetch_stored_chunk(context)
+    record = chroma.fetch_stored_chunk(chroma._chunk_id(context))
     assert record is not None
     assert record.id == chroma._chunk_id(context)
     assert record.text == "Revenue was 100."
@@ -157,7 +162,7 @@ def test_fetch_stored_chunk_returns_stored_record(fake_client):
 
 
 def test_fetch_stored_chunk_returns_none_when_missing(fake_client):
-    assert chroma.fetch_stored_chunk(make_context()) is None
+    assert chroma.fetch_stored_chunk(chroma._chunk_id(make_context())) is None
 
 
 def test_payload_size_counts_id_vector_text_and_metadata():
@@ -212,3 +217,42 @@ def test_query_similar_chunks_returns_nothing_for_an_unknown_ticker(fake_client)
     store_two_companies()
 
     assert chroma.query_similar_chunks([1.0, 0.0, 0.0], top_k=5, tickers=["MSFT"]) == []
+
+
+def fingerprint(ec: EmbeddingContext, model_name: str = "model-a") -> str:
+    return chroma.chunk_fingerprint(ec.tokenized_context.document, ec.chunk, model_name)
+
+
+def test_fingerprint_changes_with_content_metadata_and_model():
+    original = fingerprint(make_context())
+    assert fingerprint(make_context()) == original
+
+    restated = make_context()
+    restated.chunk.text = "Revenue was 200."
+    relabelled = make_context()
+    relabelled.tokenized_context.document.description = "New description"
+    assert fingerprint(restated) != original
+    assert fingerprint(relabelled) != original
+    assert fingerprint(make_context(), model_name="model-b") != original
+
+
+def test_fingerprint_ignores_filing_date():
+    # A later filing that repeats a figure must not cause it to be stored again.
+    repeated = make_context()
+    repeated.tokenized_context.document.publish_date = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    assert fingerprint(repeated) == fingerprint(make_context())
+
+
+def test_collection_state_returns_id_and_count(fake_client):
+    chroma.store_embeddings([make_context()])
+    assert chroma.collection_state() == (fake_client.collection.id, 1)
+
+
+def test_existing_and_deleted_chunks_across_batches(fake_client):
+    fake_client.max_batch_size = 2
+    contexts = [make_context(chunk_index=i) for i in range(5)]
+    ids = [chroma._chunk_id(ec) for ec in contexts]
+    chroma.store_embeddings(contexts)
+
+    chroma.delete_chunks(ids[:3])
+    assert chroma.existing_chunk_ids(ids) == set(ids[3:])

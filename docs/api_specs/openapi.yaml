@@ -1,0 +1,389 @@
+openapi: 3.1.0
+info:
+  title: Financial RAG API
+  version: 1.0.0
+  description: >-
+    Answers questions about public companies' financials from SEC EDGAR facts,
+    with citations. See README.md in this folder for an introduction.
+servers:
+  - url: http://localhost:3000
+    description: Backend, run with npm or Docker
+  - url: http://localhost:8080
+    description: Through nginx in Docker (/api only)
+security: []
+tags:
+  - name: Questions
+  - name: Data
+  - name: Operations
+
+paths:
+  /api/ask:
+    post:
+      tags: [Questions]
+      operationId: ask
+      summary: Answer a question from the stored facts
+      description: >-
+        Finds the facts closest to the question and has Gemini answer from them
+        alone. If none of the searched companies has stored facts, the answer
+        says so and `sources` is empty.
+      requestBody:
+        required: true
+        description: At most 16 KB.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskRequest"
+            examples:
+              detected:
+                summary: Companies detected in the prompt
+                value:
+                  prompt: What was Apple's revenue in fiscal 2025?
+              chosen:
+                summary: Companies chosen by the caller
+                value:
+                  prompt: Compare their operating income
+                  tickers: [AAPL, Microsoft]
+      responses:
+        "200":
+          description: The answer, or a note that no facts are stored for the companies.
+          headers:
+            RateLimit:
+              $ref: "#/components/headers/RateLimit"
+            RateLimit-Policy:
+              $ref: "#/components/headers/RateLimitPolicy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AskResponse"
+              example:
+                answer: Apple reported revenue of 391,035,000,000 USD for fiscal 2024 [1].
+                model: gemini-3.5-flash-lite
+                sources:
+                  - rank: 1
+                    ticker: AAPL
+                    title: AAPL Revenues for the fiscal year from 2023-10-01 to 2024-09-28
+                    text: >-
+                      Apple Inc. (AAPL) reported Revenues of 391,035,000,000 USD for
+                      the fiscal year from 2023-10-01 to 2024-09-28.
+                    distance: 0.266
+                    sourceUrl: https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip
+                companies:
+                  - ticker: AAPL
+                    name: Apple Inc.
+                    hasFacts: true
+        "400":
+          description: The body isn't valid JSON, or `prompt` or `tickers` is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: '"prompt" must be at most 2000 characters'
+        "413":
+          description: The body is over 16 KB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: request entity too large
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: >-
+            Gemini rejected the request, failed, returned no answer or couldn't be
+            reached, or the Chroma query failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: The language model is unavailable. Try again later.
+        "503":
+          description: >-
+            Chroma is down, the collection doesn't exist yet, or Gemini's quota is
+            used up.
+          headers:
+            Retry-After:
+              description: Seconds to wait. Sent only when Gemini's quota is used up.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: The language model's usage quota is exhausted. Try again later.
+        "504":
+          description: Gemini took too long to respond.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: The language model took too long to respond.
+
+  /api/sources:
+    get:
+      tags: [Data]
+      operationId: getSources
+      summary: Describe the stored data
+      description: >-
+        Lists the sources and companies stored, with their filing dates. The
+        result is cached for up to a minute.
+      responses:
+        "200":
+          description: What the stored data covers.
+          headers:
+            RateLimit:
+              $ref: "#/components/headers/RateLimit"
+            RateLimit-Policy:
+              $ref: "#/components/headers/RateLimitPolicy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Catalog"
+              example:
+                sources:
+                  - id: edgar_company_facts
+                    name: SEC EDGAR Company Facts
+                    url: https://www.sec.gov/search-filings/edgar-application-programming-interfaces
+                    description: Financial figures that public companies report to the SEC.
+                companies:
+                  - sourceId: edgar_company_facts
+                    ticker: AVGO
+                    name: Broadcom Inc.
+                    records: 558
+                    firstFiled: "2026-12-16"
+                    lastFiled: "2026-12-16"
+                records: 558
+                firstFiled: "2026-12-16"
+                lastFiled: "2026-12-16"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: Reading the catalog from Chroma failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: The vector database query failed.
+        "503":
+          description: >-
+            Chroma is down, or the catalog doesn't exist yet because the ingestion
+            worker hasn't run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: The vector database is unavailable. Try again later.
+
+  /health:
+    get:
+      tags: [Operations]
+      operationId: getHealth
+      summary: Check that the server is listening
+      description: >-
+        Doesn't check Chroma or Gemini. Not rate limited, and not available
+        through nginx.
+      responses:
+        "200":
+          description: The server is listening.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+
+components:
+  headers:
+    RateLimit:
+      description: Requests remaining and seconds until the limit resets.
+      schema:
+        type: string
+      example: '"100-in-15min"; r=99; t=900'
+    RateLimitPolicy:
+      description: The limit that applies, and its window in seconds.
+      schema:
+        type: string
+      example: '"100-in-15min"; q=100; w=900; pk=:MTJjYTE3YjQ5YWYy:'
+
+  responses:
+    RateLimited:
+      description: This client went over its limit. The body is plain text, not JSON.
+      headers:
+        Retry-After:
+          description: Seconds until the limit resets.
+          schema:
+            type: integer
+      content:
+        text/html:
+          schema:
+            type: string
+          example: Too many requests, please try again later.
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Internal server error
+
+  schemas:
+    AskRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: \S
+          description: The question. Can't be only whitespace.
+        tickers:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+            pattern: \S
+          description: >-
+            Tickers or full company names to search, replacing the companies
+            detected in the prompt. An empty list searches every company.
+
+    AskResponse:
+      type: object
+      required: [answer, model, sources, companies]
+      properties:
+        answer:
+          type: string
+          description: The answer. Citations like [1] refer to a source's `rank`.
+        model:
+          type: string
+          description: The configured Gemini model.
+        sources:
+          type: array
+          description: Every excerpt given to Gemini, most similar first.
+          items:
+            $ref: "#/components/schemas/Source"
+        companies:
+          type: array
+          description: >-
+            The companies the search was limited to. Empty when it searched every
+            company.
+          items:
+            $ref: "#/components/schemas/SearchedCompany"
+
+    Source:
+      type: object
+      required: [rank, ticker, title, text, distance, sourceUrl]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          description: The number the answer cites.
+        ticker:
+          type: [string, "null"]
+        title:
+          type: [string, "null"]
+        text:
+          type: string
+        distance:
+          type: number
+          description: Cosine distance to the search. Lower is more similar.
+        sourceUrl:
+          type: [string, "null"]
+          description: For EDGAR facts, the bulk dataset rather than the filing.
+
+    SearchedCompany:
+      type: object
+      required: [ticker, name, hasFacts]
+      properties:
+        ticker:
+          type: string
+          description: The ticker the company's facts are stored under.
+        name:
+          type: string
+        hasFacts:
+          type: boolean
+          description: False when no facts are stored for the company.
+
+    Catalog:
+      type: object
+      required: [sources, companies, records, firstFiled, lastFiled]
+      properties:
+        sources:
+          type: array
+          description: Sorted by name.
+          items:
+            $ref: "#/components/schemas/CatalogSource"
+        companies:
+          type: array
+          description: Sorted by name.
+          items:
+            $ref: "#/components/schemas/CoveredCompany"
+        records:
+          type: integer
+          description: Records stored, across all companies.
+        firstFiled:
+          type: [string, "null"]
+          format: date
+          description: Earliest filing date, or null when no companies are stored.
+        lastFiled:
+          type: [string, "null"]
+          format: date
+          description: Latest filing date, or null when no companies are stored.
+
+    CatalogSource:
+      type: object
+      required: [id, name, url, description]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+
+    CoveredCompany:
+      type: object
+      description: What is stored about one company from one source.
+      required: [sourceId, ticker, name, records, firstFiled, lastFiled]
+      properties:
+        sourceId:
+          type: string
+          description: The `id` of a source.
+        ticker:
+          type: string
+        name:
+          type: string
+        records:
+          type: integer
+        firstFiled:
+          type: string
+          format: date
+          description: Earliest filing date, not the period the filing reports on.
+        lastFiled:
+          type: string
+          format: date
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: A message that is safe to show users.

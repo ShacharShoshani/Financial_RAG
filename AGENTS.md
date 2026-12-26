@@ -23,7 +23,7 @@ An experimental Retrieval-Augmented Generation (RAG) system that answers questio
 | `core/web_app/backend/src/` | Express API: `routes/`, `middleware/`, `services/` (embedder, vectorStore, llm, rag), `config.ts` |
 | `core/web_app/frontend/src/` | React chat UI. Only `messaging/` talks to the backend or storage, and components import from `messaging/index.ts` |
 | `data/chroma_db/` | Chroma server data, mounted into the container. Gitignored except `.gitkeep` |
-| `docs/` | Setup guides, the EDGAR terminology guide, and placeholders for architecture and API specs |
+| `docs/` | Setup guides, the EDGAR terminology guide, the architecture overview, and the API spec (`api_specs/openapi.yaml`, updated by hand when a route changes) |
 
 ## Commands
 

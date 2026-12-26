@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Any, List, final
-from schemas import FinancialDocument
+from typing import Any, ClassVar, List, final
+from schemas import FinancialDocument, SourceInfo
 
 
 class BaseFetcher(ABC):
@@ -13,7 +13,11 @@ class BaseFetcher(ABC):
         2. `_preprocess`: convert that raw data into FinancialDocument instances.
 
     `fetch` itself must not be overridden.
+
+    Subclasses also set `info`, which describes the source on the frontend's sources page.
     """
+
+    info: ClassVar[SourceInfo]
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

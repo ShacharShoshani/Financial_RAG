@@ -6,3 +6,4 @@ from .stored_chunk import StoredChunk
 from .company import Company
 from .dataset_stats import DatasetStats
 from .network_transfer import NetworkTransfer
+from .catalog import CompanyCoverage, SourceInfo

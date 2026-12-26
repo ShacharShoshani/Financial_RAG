@@ -26,6 +26,36 @@ export interface AskResponse {
   companies: SearchedCompany[];
 }
 
+/** Where stored data comes from. Mirrors the backend's `CatalogSource`. */
+export interface CatalogSource {
+  id: string;
+  name: string;
+  url: string;
+  description: string;
+}
+
+/** What is stored about one company from one source. Mirrors the backend's `CoveredCompany`. */
+export interface CoveredCompany {
+  sourceId: string;
+  ticker: string;
+  name: string;
+  records: number;
+  /** Filing dates, as YYYY-MM-DD. */
+  firstFiled: string;
+  lastFiled: string;
+}
+
+/** Body of a successful `GET /api/sources` response. Mirrors the backend's `Catalog`. */
+export interface Catalog {
+  sources: CatalogSource[];
+  /** Sorted by name. */
+  companies: CoveredCompany[];
+  records: number;
+  /** The range across all companies; null when nothing is stored. */
+  firstFiled: string | null;
+  lastFiled: string | null;
+}
+
 export type MessageRole = "user" | "assistant";
 
 export interface ChatMessage {

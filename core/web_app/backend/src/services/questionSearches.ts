@@ -156,7 +156,7 @@ export async function splitIntoSearches(
       buildPrompt(question, companies),
       searchesSchema(companies),
     );
-    
+
     return parseSearches(json, companies);
   } catch (err) {
     console.warn(

@@ -175,6 +175,35 @@ Each search retrieves `RETRIEVAL_TOP_K_PER_SEARCH` chunks of its company. The re
 
 This costs one extra Gemini request per question, which counts against the free tier's daily limit. If that request fails, or its result leaves out a company, the backend searches with the whole question instead.
 
+### `GET /api/sources`
+
+Describes the stored data: its sources, the companies it covers and the range of filing dates. The frontend's data sources page shows it.
+
+```json
+{
+  "sources": [
+    { "id": "edgar_company_facts", "name": "SEC EDGAR Company Facts", "url": "https://...", "description": "..." }
+  ],
+  "companies": [
+    {
+      "sourceId": "edgar_company_facts",
+      "ticker": "AVGO",
+      "name": "Broadcom Inc.",
+      "records": 558,
+      "firstFiled": "2026-12-16",
+      "lastFiled": "2026-12-16"
+    }
+  ],
+  "records": 558,
+  "firstFiled": "2026-12-16",
+  "lastFiled": "2026-12-16"
+}
+```
+
+`firstFiled` and `lastFiled` are filing dates, not the periods the filings report on. At the top level they cover all companies, and are `null` when nothing is stored.
+
+The data comes from the catalog, a collection the ingestion worker keeps next to the facts, named `CHROMA_COLLECTION` plus `_catalog`. The backend rereads it at most once a minute. If it doesn't exist yet, the endpoint returns `503`: run the ingestion worker once to create it.
+
 ### `GET /health`
 
 Returns `{"status": "ok"}` once the server is listening.

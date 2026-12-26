@@ -1,3 +1,4 @@
+from .catalog import delete_coverage, load_coverage, save_coverage, save_source
 from .chroma import (
     chunk_fingerprint,
     chunk_id,

@@ -41,6 +41,7 @@ from utils import (
     peak_memory_bytes,
     read_counters,
     total_memory_bytes,
+    update_coverage,
 )
 from stores import (
     IngestionManifest,
@@ -49,10 +50,14 @@ from stores import (
     collection_state,
     compare_fingerprints,
     delete_chunks,
+    delete_coverage,
     existing_chunk_ids,
     fetch_stored_chunk,
+    load_coverage,
     payload_size_bytes,
     query_similar_chunks,
+    save_coverage,
+    save_source,
     store_embeddings,
 )
 
@@ -333,6 +338,14 @@ def main():
             )
         prune = os.getenv("PRUNE_STALE_CHUNKS", "").strip().lower() in {"1", "true", "yes"}
 
+        # What the frontend's sources page shows, updated as each company is stored.
+        save_source(fetcher.info)
+        coverage = load_coverage(fetcher.info.id)
+        if stored_count == 0 and coverage:
+            # The chunks were deleted, so the catalog describes data that is gone.
+            delete_coverage(list(coverage.values()))
+            coverage = {}
+
         totals = {
             "documents": 0,
             "tokens": 0,
@@ -414,6 +427,22 @@ def main():
                         delete_chunks(stale)
                         manifest.forget(company.ticker, stale)
                     totals["deleted"] += len(stale)
+
+                with timer.step("Update catalog"):
+                    previous = coverage.get(company.cik)
+                    covered = update_coverage(
+                        previous,
+                        company,
+                        fetcher.info.id,
+                        documents,
+                        records=len(current),
+                        kept=0 if prune else len(stale),
+                        pruning=prune,
+                    )
+                    if covered is None and previous is not None:
+                        delete_coverage([previous])
+                    elif covered is not None and covered != previous:
+                        save_coverage(covered)
             except Exception as e:
                 skipped.append(company.ticker)
                 tqdm.write(f"    ⚠️  {company.ticker}: skipped ({e})")

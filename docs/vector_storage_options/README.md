@@ -1,10 +1,18 @@
 # Vector storage options
 
-A comparison of hosted databases that could replace the local Chroma server, for item 1 of [TODO.md](../../TODO.md). Use it as a starting point for your own research: prices were checked on **2026-12-25** and change often, so confirm them on the provider's site before deciding.
+A comparison of hosted databases that could replace the local Chroma server, for item 2 of [TODO.md](../../TODO.md). Use it as a starting point for your own research: prices were checked on **2026-12-25** and change often, so confirm them on the provider's site before deciding.
 
-**Current recommendation:** Amazon S3 Vectors for the lowest cost, or a Vultr server in Tel Aviv running Chroma if the data must be in Israel or the code should change as little as possible. Neither has been tested with this project yet.
+**Decision (2026-12-27):** Amazon S3 Vectors, for the lowest cost and as the project's first AWS service. It hasn't been tested with this project yet. If its speed or search quality falls short, choose again from the alternatives below. No fallback has been chosen, but [a Vultr server is the recommended one](#recommended-fallback-vultr).
 
 Chroma Cloud isn't an option: it [shut down](https://www.trychroma.com/cloud-wind-down) on 2026-12-22.
+
+## Why local Chroma isn't enough in the long term
+
+Local Chroma works for development and for short lookback windows, and it stays supported for both. It doesn't suit the full collection:
+
+- **Memory grows with the collection.** Chroma keeps its whole search index in memory. The default window needs about 7 GB at rest and 13 GB while ingesting. Narrative text raises the peak to at least 16 GB, and a longer window raises it further.
+- **It depends on one computer.** The assistant can answer only while that computer and its Chroma server are running, and the data has no backup unless you make one.
+- **Other machines can't use it safely.** The local setup has no authentication or TLS, so a hosted backend shouldn't connect to it. Colab can't host it either, because its local files disappear between sessions.
 
 ## What the project needs
 
@@ -65,6 +73,26 @@ Replace the numbers to test other volumes.
 | turbopuffer, Zilliz, Weaviate, Pinecone | No server to run, built for vector search | Same rewrite, at a higher cost |
 | Server running Chroma | Fewest code changes, and uploads cost nothing extra | You maintain it. Needs authentication and TLS. 16 GB may be too small once narrative text is added |
 | PostgreSQL with pgvector | Managed, in Israel, and also stores ordinary tables | Same rewrite. 8 GB is a tight fit for the index |
+
+## Recommended fallback: Vultr
+
+This is a recommendation, not a decision. If S3 Vectors falls short, compare it with the other options again, using what the test showed.
+
+**Why Vultr:**
+
+- **Least code to change.** It runs the same Chroma server, so `stores/chroma.py` and `vectorStore.ts` need only connection changes for authentication and TLS, not a rewrite.
+- **Known search behaviour.** Search results and the ticker filter should work as they do locally, which matters if S3 Vectors was rejected for search quality.
+- **Predictable cost.** The rent is $80 a month with disk included, however many uploads and searches you run. It's the cheapest of the priced servers in Israel: AWS EC2 and Azure cost more, before adding a disk.
+- **Close to home.** It has a Tel Aviv region.
+
+**What to weigh against it:**
+
+- It costs about 40 times the S3 Vectors estimate.
+- You install, secure, update and back up the server yourself.
+- 16 GB may be too small once narrative text is added, and a larger server costs more.
+- Hetzner may be much cheaper for the same setup (about €16–21), in Germany or Finland. That price is from a third party, so check it first. If it holds and you don't need the data in Israel, Hetzner could be the better choice.
+
+If you'd rather not run a server, look at the managed services instead. They need the same kind of rewrite as S3 Vectors.
 
 ## Region preference
 

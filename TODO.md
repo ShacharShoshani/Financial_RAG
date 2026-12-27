@@ -13,42 +13,11 @@ The default lookback window is now the current calendar quarter plus the full on
 
 When the facts reached it, the model answered correctly: every number, citation and margin calculation in the NVIDIA answer was right.
 
-## 1. Move storage to a hosted vector database
-
-**Why:** Local Chroma holds the whole HNSW index in RAM, and the quarter-based lookback window stores up to 1.7× the facts of the 100-day run. Narrative text (item 2) adds an estimated 500,000 chunks. Hosted storage takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
-
-**Chroma Cloud, the original target, has shut down.** It stopped accepting writes on 2026-12-07 and reads on 2026-12-22 ([notice](https://www.trychroma.com/cloud-wind-down)). Open-source Chroma continues, so the first step is to choose a replacement.
-
-Sizes to plan with. The fact count for `DATA_LOOKBACK_QUARTERS=1` was measured on 2026-12-25 and is near the window's yearly high. The memory and disk figures are scaled from the 100-day run:
-
-| | 100-day run (measured) | `DATA_LOOKBACK_QUARTERS=1` | With narrative text |
-|---|---|---|---|
-| Records | 1.73 million | 2.95 million | 3.45 million |
-| Raw data written, at about 2.4 KB per record | 3.8 GiB | 6.5 GiB | 7.6 GiB |
-| Chroma memory at rest | 4 GB | about 7 GB | about 8 GB |
-| Chroma memory while ingesting | nearly 8 GB | about 13 GB | about 16 GB |
-| Chroma disk | 8.2 GB | about 14 GB | about 16 GB |
-| Run time | 2 h 07 m | about 3 h 35 m | not estimated |
-
-Narrative chunks are longer than facts, so the last column is a lower bound.
-
-Steps:
-
-- [ ] Choose the replacement: a self-hosted Chroma server on a cloud VM (the smallest code change, but you run and secure it) or another managed vector database (`stores/chroma.py` and `vectorStore.ts` would need rewriting). Compare monthly cost, write cost, record limits and filtering by ticker at the sizes above. Start from the comparison in [Vector storage options](docs/vector_storage_options/README.md).
-- [x] Make ingestion resumable: a local manifest records which chunks are stored, and a re-run skips them. See "Skipping unchanged chunks" in the ingestion worker setup guide.
-- [ ] Keep a copy of the manifest off the machine for Colab, whose local files disappear between sessions.
-- [x] Delete facts that fall outside the lookback window, with `PRUNE_STALE_CHUNKS=true`. It's off by default, because a short test window would delete nearly everything.
-- [ ] Worker: in `core/ingestion_worker/stores/chroma.py`, connect to the hosted database when it's configured, so local Chroma still works without it. Respect its limit on records per write.
-- [ ] Backend: in `core/web_app/backend/src/services/vectorStore.ts`, connect the same way.
-- [ ] Add the new variables to both `.env.example` files, both `config` readers and both setup guides. Keep credentials in `.env` only, and don't expose a self-hosted server without authentication and TLS.
-- [ ] Test with a short lookback first (`DATA_LOOKBACK_DAYS=7`). Check the write speed, the upload size and the bill, then run the full default window, ideally overnight.
-- [ ] Re-run the NVIDIA test question against the hosted collection, and note the added latency per question.
-
-**Done when:** the backend answers the NVIDIA test question from the hosted database with all five metrics, and a full ingestion of the default window has completed into it with a known cost.
-
-## 2. Ingest narrative text from filings
+## 1. Ingest narrative text from filings, on a short window
 
 **Why:** The collection holds only numbers, so the assistant can answer "what was revenue" but never "why did revenue grow", "what risks does the company report" or "what did it announce this week". This step adds new kinds of questions rather than fixing current failures, and it's the most work.
+
+**Scope:** less than a quarter of filings, stored in local Chroma. This tests extraction, chunking and retrieval while mistakes are cheap to re-run, and shows what the records look like before the storage code is rewritten for item 2. The full window waits for item 2, because local Chroma would need about 16 GB of memory for it.
 
 Sources to cover:
 
@@ -91,14 +60,59 @@ Supporting a new form then means adding an item-map entry, not a new class. A ne
 - [ ] Reuse the token-based chunker. Unlike the one-sentence facts, these passages are long and will be split, so check the overlap setting.
 - [ ] Store the form type, section and filing date as metadata so citations can link to the filing.
 - [ ] Add offline pytest tests with saved EDGAR responses (no network, no Chroma): one per extractor, plus a test that the limiter never goes over 10 requests per second.
-- [ ] Estimate the collection's size before a full run, since narrative text is much larger than the facts.
+- [ ] Run with `DATA_LOOKBACK_DAYS=7` first, then `30`. Keep `PRUNE_STALE_CHUNKS=false`, or the short window deletes nearly all the stored facts.
+- [ ] Choose test companies whose 10-K or 10-Q falls inside the window. Few do between filing seasons: Apple's 10-K from 2026-11-03, for example, needs about 60 days in late December.
+- [ ] Measure the chunks per filing, the metadata size and the average record size. Use them to replace the 500,000-chunk estimate in item 2.
 - [ ] Watch how narrative passages and one-sentence facts compete in search. They may need separate collections or a filter by document type.
 
-**Done when:** a "why" question about a company's latest results gets an answer that cites both narrative passages and facts.
+**Done when:** a "why" question about a company's latest results gets an answer from local Chroma that cites both narrative passages and facts, and the size of the full window has been re-estimated from the measurements.
+
+## 2. Move storage to Amazon S3 Vectors
+
+**Why:** Local Chroma holds the whole HNSW index in RAM, and the quarter-based lookback window stores up to 1.7× the facts of the 100-day run. Narrative text (item 1) adds an estimated 500,000 chunks. Hosted storage takes that memory off the laptop. It's also the first step towards running ingestion on Colab, which can't host a Chroma server between sessions.
+
+**Decision:** Amazon S3 Vectors, the project's first AWS service. It has no server to run and was the cheapest option compared, at about $2 a month for one full upload and 5,000 searches. Its speed and search quality haven't been tested with this project. See [Vector storage options](docs/vector_storage_options/README.md) for the alternatives.
+
+[Limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html) that affect the code, checked on 2026-12-27:
+
+- **Writes:** up to 500 vectors and 20 MiB per request, and 2,500 vectors per second per index. At that rate, 2.95 million records take at least 20 minutes.
+- **Metadata:** up to 50 keys per vector, of which up to 10 can be non-filterable. Each filterable text value can be up to 2 KB, so the chunk text must be non-filterable.
+- **Filtering:** `$in` is supported, so the ticker filter can stay as it is.
+- **Regions:** eight standard AWS regions in Europe, including Milan and Frankfurt, but not Tel Aviv.
+
+Sizes to plan with. The fact count for `DATA_LOOKBACK_QUARTERS=1` was measured on 2026-12-25 and is near the window's yearly high. The memory and disk figures are scaled from the 100-day run:
+
+| | 100-day run (measured) | `DATA_LOOKBACK_QUARTERS=1` | With narrative text |
+|---|---|---|---|
+| Records | 1.73 million | 2.95 million | 3.45 million |
+| Raw data written, at about 2.4 KB per record | 3.8 GiB | 6.5 GiB | 7.6 GiB |
+| Chroma memory at rest | 4 GB | about 7 GB | about 8 GB |
+| Chroma memory while ingesting | nearly 8 GB | about 13 GB | about 16 GB |
+| Chroma disk | 8.2 GB | about 14 GB | about 16 GB |
+| Run time | 2 h 07 m | about 3 h 35 m | not estimated |
+
+Narrative chunks are longer than facts, so the last column is a lower bound.
+
+Steps:
+
+- [ ] Set up AWS: a budget alert, a European region, and separate least-privilege IAM permissions for the worker (read and write) and the backend (read only).
+- [ ] Create the vector bucket and index: 384 dimensions, cosine distance, chunk text as non-filterable metadata. Settle the metadata keys from item 1 first, because a non-filterable key can't be made filterable later.
+- [ ] Compare a small index with local Chroma, using the same facts and questions: search speed, and result quality with the ticker filter. If it falls short, return to the storage comparison before rewriting more code.
+- [x] Make ingestion resumable: a local manifest records which chunks are stored, and a re-run skips them. See "Skipping unchanged chunks" in the ingestion worker setup guide.
+- [ ] Keep a copy of the manifest off the machine for Colab, whose local files disappear between sessions. A regular S3 bucket would do.
+- [x] Delete facts that fall outside the lookback window, with `PRUNE_STALE_CHUNKS=true`. It's off by default, because a short test window would delete nearly everything.
+- [ ] Worker: add an S3 Vectors store beside `core/ingestion_worker/stores/chroma.py` with the same public functions, and use it when it's configured, so local Chroma still works. Find a replacement for `collection_state()`, which uses Chroma's collection ID and chunk count.
+- [ ] Backend: do the same in `core/web_app/backend/src/services/vectorStore.ts`, keeping `querySimilar` unchanged for its callers.
+- [ ] Add the new variables to both `.env.example` files, both `config` readers and both setup guides. Keep AWS credentials out of the repository, and decide how the backend container gets them.
+- [ ] Add offline pytest tests for the new store, with AWS calls mocked.
+- [ ] Test with a short lookback first (`DATA_LOOKBACK_DAYS=7`). Check the write speed, the upload size and the bill, then run the full default window for facts and narrative text, ideally overnight.
+- [ ] Re-run the NVIDIA test question and item 1's "why" question against S3 Vectors, and note the added latency per question.
+
+**Done when:** the backend answers the NVIDIA test question from S3 Vectors with all five metrics, and a full ingestion of the default window, including narrative text, has completed into it with a known cost.
 
 ## 3. Try a stronger model on the free tier
 
-**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 2, long narrative passages. It comes last because those narrative questions are what will show a difference. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
+**Why:** The model wasn't the bottleneck in testing. A stronger one may still help with longer calculations, comparisons across companies and, after item 1, long narrative passages. It comes last because those narrative questions are what will show a difference. `gemini-4-hydrogen` is the only Gemini 4 model with a free tier.
 
 - [ ] Before testing, raise `ATTEMPT_TIMEOUT_MS` in `core/web_app/backend/src/services/llm.ts` (currently 30 s), because stronger models think longer before answering.
 - [ ] Set `GEMINI_MODEL_NAME=gemini-4-hydrogen` and recreate the backend container.

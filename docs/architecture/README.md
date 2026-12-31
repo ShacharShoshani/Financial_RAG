@@ -66,7 +66,7 @@ flowchart TD
 - **A company that fails is skipped.** The run continues and lists it in the summary.
 - **Facts that leave the window stay stored** unless `PRUNE_STALE_CHUNKS=true`.
 
-A new data source is a [`BaseFetcher`](../../core/ingestion_worker/sources/base.py) subclass that returns `FinancialDocument`s. The chunking, embedding and storage code works on those documents, whatever their source. `main.py` currently creates the EDGAR fetcher directly, so it needs a change to run a second one.
+A new data source is a [`BaseFetcher`](../../core/ingestion_worker/sources/base.py) subclass that returns `FinancialDocument`s. The chunking, embedding and storage code works on those documents, whatever their source. `main.py` currently creates the EDGAR fetcher directly, so it needs a change to run a second one. In Claude Code, `/add-data-source <document type> <documentation URL>` checks whether a source fits this format and proposes a plan to approve before any code is written.
 
 ## Question flow
 
